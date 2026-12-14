@@ -21,7 +21,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     private static final float SCALE = 1.85F;
     private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
     /** Walk distance per animation cycle. Raise it if the feet move too fast. */
-    private static final float STRIDE = 44.0F;
+    private static final float STRIDE = 33.6F; // measured: 8.4 blocks per cycle
 
     public GulhaRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -34,7 +34,34 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         float walk = Mth.clamp(e.walkAnimation.speed(partial) * 2.5F, 0, 1);
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
         float walkPhase = e.walkAnimation.position(partial) / STRIDE;
-        mesh.pose(idlePhase, walkPhase, walk);
+        float time = e.actionTicks + partial;
+        float jaw = 0, lift = 0, turn = 0;
+        switch (e.action()) {
+            case Gulha.SCREECH -> {
+                float k = Mth.sin(Mth.clamp(time / 30.0F, 0, 1) * Mth.PI);
+                jaw = 0.55F * k;
+                lift = 0.35F * k;
+                turn = 0.2F * Mth.sin(time * 0.25F) * k;
+            }
+            case Gulha.SNIFF -> {
+                float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
+                lift = (0.4F + 0.05F * Mth.sin(time * 1.4F)) * k;
+                turn = 0.45F * Mth.sin(time * 0.1F) * k;
+            }
+            case Gulha.BITE -> {
+                // Opens wide while lunging, then snaps shut on tick 10.
+                jaw = time < 10 ? 0.7F * Mth.sin(time / 10.0F * Mth.HALF_PI) : -0.25F * Mth.clamp((20 - time) / 6.0F, 0, 1);
+                lift = time < 7 ? 0.25F * (time / 7.0F) : -0.3F * Mth.clamp((20 - time) / 10.0F, 0, 1);
+            }
+            case Gulha.EAT -> {
+                float k = Mth.clamp((40 - time) / 8.0F, 0, 1);
+                jaw = 0.25F * Math.abs(Mth.sin(time * 0.6F)) * k;
+                turn = 0.3F * Mth.sin(time * 0.9F) * Mth.clamp((24 - time) / 8.0F, 0, 1);
+                lift = 0.3F * Mth.sin(Mth.clamp((time - 20) / 20.0F, 0, 1) * Mth.PI);
+            }
+            default -> { }
+        }
+        mesh.pose(idlePhase, walkPhase, walk, jaw, lift, turn);
 
         stack.pushPose();
         stack.mulPose(Axis.YP.rotationDegrees(180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)));

@@ -29,5 +29,30 @@
   "sounds": [
    "gulha:roar0"
   ]
+ },
+ "screech": {
+  "subtitle": "subtitles.gulha.screech",
+  "sounds": [
+   "gulha:screech0",
+   "gulha:screech1"
+  ]
+ },
+ "sniff": {
+  "subtitle": "subtitles.gulha.sniff",
+  "sounds": [
+   "gulha:sniff0"
+  ]
+ },
+ "bite": {
+  "subtitle": "subtitles.gulha.bite",
+  "sounds": [
+   "gulha:bite0"
+  ]
+ },
+ "swallow": {
+  "subtitle": "subtitles.gulha.swallow",
+  "sounds": [
+   "gulha:swallow0"
+  ]
  }
 }

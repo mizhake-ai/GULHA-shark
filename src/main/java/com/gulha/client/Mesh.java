@@ -3,7 +3,9 @@ package com.gulha.client;
 import com.gulha.GulhaMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.joml.Quaternionf;
 
 import java.io.BufferedInputStream;
@@ -17,6 +19,7 @@ final class Mesh {
 
     final int bones, vertices, eyeTriangles;
     final float minY;
+    final int jaw, head, neck;
     final int[] parent, joints, triangles;
     final Matrix4f[] pre, inverseBind, global, skin;
     final float[] position, normal, uv, weights, outPosition, outNormal;
@@ -41,6 +44,9 @@ final class Mesh {
         if (in.readInt() != 0x47554C48) throw new IOException("Bad model file");
         bones = in.readInt();
         minY = in.readFloat();
+        jaw = in.readInt();
+        head = in.readInt();
+        neck = in.readInt();
         parent = new int[bones];
         pre = new Matrix4f[bones];
         inverseBind = new Matrix4f[bones];
@@ -99,7 +105,14 @@ final class Mesh {
                 .nlerp(new Quaternionf(d[j + 3], d[j + 4], d[j + 5], d[j + 6]), blend);
     }
 
-    void pose(float idlePhase, float walkPhase, float walkAmount) {
+    /** Turns a bone around an axis of the whole model, keeping its joint in place. */
+    private static void rotate(Matrix4f bone, float angle, float x, float y) {
+        Vector3f axis = new Matrix3f(bone).invert().transform(new Vector3f(x, y, 0)).normalize();
+        bone.rotate(angle, axis);
+    }
+
+    /** jawOpen and lift are radians; turn swings the head sideways. */
+    void pose(float idlePhase, float walkPhase, float walkAmount, float jawOpen, float lift, float turn) {
         float[] t = new float[3], s = new float[3], t2 = new float[3], s2 = new float[3];
         Quaternionf q = new Quaternionf(), q2 = new Quaternionf();
         for (int b = 0; b < bones; b++) {
@@ -112,6 +125,12 @@ final class Mesh {
             q.nlerp(q2, walkAmount);
             Matrix4f base = parent[b] < 0 ? global[b].identity() : global[b].set(global[parent[b]]);
             base.mul(pre[b]).translate(t[0], t[1], t[2]).rotate(q).scale(s[0], s[1], s[2]);
+            if (b == jaw) rotate(global[b], -jawOpen, 1, 0);
+            if (b == neck) rotate(global[b], lift * 0.5F, 1, 0);
+            if (b == head) {
+                rotate(global[b], lift * 0.5F, 1, 0);
+                rotate(global[b], turn, 0, 1);
+            }
             skin[b].set(global[b]).mul(inverseBind[b]);
         }
         for (int v = 0; v < vertices; v++) {

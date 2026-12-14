@@ -1,6 +1,12 @@
 package com.gulha;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -37,13 +43,29 @@ public class GulhaMod {
     public static final RegistryObject<SoundEvent> HURT = sound("hurt");
     public static final RegistryObject<SoundEvent> ROAR = sound("roar");
 
+    public static final RegistryObject<SoundEvent> SCREECH = sound("screech");
+    public static final RegistryObject<SoundEvent> SNIFF = sound("sniff");
+    public static final RegistryObject<SoundEvent> BITE = sound("bite");
+    public static final RegistryObject<SoundEvent> SWALLOW = sound("swallow");
+
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(ID, name)));
+    }
+
+    /** Hostile mobs, also from other mods, attack GULHA first; the rest run from it. */
+    private static void onJoin(EntityJoinLevelEvent e) {
+        if (e.getLevel().isClientSide() || !(e.getEntity() instanceof PathfinderMob mob) || mob instanceof Gulha) return;
+        if (mob instanceof Enemy) {
+            mob.targetSelector.addGoal(0, new NearestAttackableTargetGoal<>(mob, Gulha.class, true));
+        } else {
+            mob.goalSelector.addGoal(1, new AvoidEntityGoal<>(mob, Gulha.class, 24.0F, 1.2, 1.5));
+        }
     }
 
     public GulhaMod() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTITIES.register(bus);
+        MinecraftForge.EVENT_BUS.addListener(GulhaMod::onJoin);
         ITEMS.register(bus);
         SOUNDS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(GULHA.get(), Gulha.attributes().build()));
