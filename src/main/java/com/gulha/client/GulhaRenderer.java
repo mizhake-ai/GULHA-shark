@@ -35,33 +35,49 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
         float walkPhase = e.walkAnimation.position(partial) / STRIDE;
         float time = e.actionTicks + partial;
-        float jaw = 0, lift = 0, turn = 0;
+        float speed = e.walkAnimation.speed(partial);
+        float run = Mth.clamp((speed - 0.45F) * 2.0F, 0, 1);
+        Mesh.Motion m = new Mesh.Motion();
+        m.sway = 0.05F + 0.04F * walk;
+        m.swayPhase = Mth.lerp(walk, (e.tickCount + partial) * 0.07F, walkPhase * Mth.TWO_PI);
+        // Running: body low and leaning forward.
+        m.lean = -0.1F * run;
+        m.crouch = 0.12F * run;
+        m.pitch = -0.1F * run;
         switch (e.action()) {
             case Gulha.SCREECH -> {
                 float k = Mth.sin(Mth.clamp(time / 30.0F, 0, 1) * Mth.PI);
-                jaw = 0.55F * k;
-                lift = 0.35F * k;
-                turn = 0.2F * Mth.sin(time * 0.25F) * k;
+                m.jaw = 0.55F * k;
+                m.pitch = 0.35F * k;
+                m.turn = 0.2F * Mth.sin(time * 0.25F) * k;
             }
             case Gulha.SNIFF -> {
                 float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
-                lift = (0.4F + 0.05F * Mth.sin(time * 1.4F)) * k;
-                turn = 0.45F * Mth.sin(time * 0.1F) * k;
+                m.pitch = (0.45F + 0.05F * Mth.sin(time * 1.4F)) * k;
+                m.turn = 0.5F * Mth.sin(time * 0.1F) * k;
             }
             case Gulha.BITE -> {
-                // Opens wide while lunging, then snaps shut on tick 10.
-                jaw = time < 10 ? 0.7F * Mth.sin(time / 10.0F * Mth.HALF_PI) : -0.25F * Mth.clamp((20 - time) / 6.0F, 0, 1);
-                lift = time < 7 ? 0.25F * (time / 7.0F) : -0.3F * Mth.clamp((20 - time) / 10.0F, 0, 1);
+                // Head and hips go down to the prey, the jaws snap on tick 10.
+                float down = Mth.clamp(time / 9.0F, 0, 1) * Mth.clamp((20 - time) / 8.0F, 0, 1);
+                float drop = e.drop() * down;
+                m.jaw = time < 10 ? 0.6F * Mth.sin(time / 10.0F * Mth.HALF_PI) : 0;
+                m.crouch = 0.65F * drop;
+                m.lean = -0.3F * drop;
+                m.pitch = -0.4F * drop + (time < 6 ? 0.2F * Mth.sin(time / 6.0F * Mth.PI) : 0);
             }
             case Gulha.EAT -> {
                 float k = Mth.clamp((40 - time) / 8.0F, 0, 1);
-                jaw = 0.25F * Math.abs(Mth.sin(time * 0.6F)) * k;
-                turn = 0.3F * Mth.sin(time * 0.9F) * Mth.clamp((24 - time) / 8.0F, 0, 1);
-                lift = 0.3F * Mth.sin(Mth.clamp((time - 20) / 20.0F, 0, 1) * Mth.PI);
+                float down = e.drop() * Mth.clamp(1 - time / 14.0F, 0, 1);
+                m.crouch = 0.4F * down;
+                m.lean = -0.2F * down;
+                m.jaw = 0.25F * Math.abs(Mth.sin(time * 0.6F)) * k;
+                m.turn = 0.3F * Mth.sin(time * 0.9F) * Mth.clamp((24 - time) / 8.0F, 0, 1);
+                m.pitch = 0.45F * Mth.sin(Mth.clamp((time - 12) / 28.0F, 0, 1) * Mth.PI) - 0.4F * down;
             }
-            default -> { }
+            default -> m.turn = -Mth.clamp(Mth.wrapDegrees(Mth.rotLerp(partial, e.yHeadRotO, e.yHeadRot)
+                    - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD, -0.5F, 0.5F);
         }
-        mesh.pose(idlePhase, walkPhase, walk, jaw, lift, turn);
+        mesh.pose(idlePhase, walkPhase, walk, m);
 
         stack.pushPose();
         stack.mulPose(Axis.YP.rotationDegrees(180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)));

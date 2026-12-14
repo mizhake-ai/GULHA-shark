@@ -1,6 +1,10 @@
 package com.gulha;
 
 import net.minecraft.core.BlockPos;
+import net.minecraftforge.event.ForgeEventFactory;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -26,6 +30,8 @@ public class Gulha extends Monster {
 
     public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4;
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> DROP = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
+    private int ramCooldown;
     /** Ticks since the current action began, counted on both sides. */
     public int actionTicks;
     private int lastAction;
@@ -34,6 +40,15 @@ public class Gulha extends Monster {
     protected void defineSynchedData() {
         super.defineSynchedData();
         entityData.define(ACTION, NONE);
+        entityData.define(DROP, 0.0F);
+    }
+
+    /** How far down the current bite has to reach, from 0 to 1. */
+    public float drop() { return entityData.get(DROP); }
+
+    void aimAt(LivingEntity target) {
+        double height = target.getY() + target.getBbHeight() * 0.6 - getY();
+        entityData.set(DROP, (float) Math.max(0, Math.min(1, (6.5 - height) / 5.0)));
     }
 
     public int action() { return entityData.get(ACTION); }
@@ -86,6 +101,11 @@ public class Gulha extends Monster {
         } else {
             actionTicks++;
         }
+        if (ramCooldown > 0) ramCooldown--;
+        if (!level().isClientSide && tickCount % 4 == 0 && (horizontalCollision || getTarget() != null)
+                && ForgeEventFactory.getMobGriefingEvent(level(), this)) {
+            demolish();
+        }
         double dx = getX() - xo, dz = getZ() - zo;
         float moved = (float) Math.sqrt(dx * dx + dz * dz);
         if (!level().isClientSide && onGround() && getTarget() == null && getNavigation().isDone() && hurtTime == 0) {
@@ -100,6 +120,67 @@ public class Gulha extends Monster {
                 playSound(GulhaMod.STEP.get(), 2.5F, 0.9F + random.nextFloat() * 0.2F);
             }
         }
+    }
+
+    /**
+     * Smashes what is in front of the upper body. Wood, leaves and earth give way at once.
+     * Stone takes a few blocks per charge, then he needs time before the next one.
+     */
+    private void demolish() {
+        float angle = yBodyRot * ((float) Math.PI / 180);
+        double fx = -Math.sin(angle), fz = Math.cos(angle);
+        int hardLeft = ramCooldown == 0 ? 4 : 0;
+        int flying = 10, broken = 40;
+        boolean rammed = false;
+        // Starts above step height, so the ground is never dug up.
+        for (int up = 2; up <= 7; up++) {
+            for (int ahead = 2; ahead <= 5; ahead++) {
+                for (int side = -2; side <= 2; side++) {
+                    if (broken <= 0) return;
+                    BlockPos pos = BlockPos.containing(getX() + fx * ahead - fz * side,
+                            getY() + up + 0.1, getZ() + fz * ahead + fx * side);
+                    BlockState state = level().getBlockState(pos);
+                    if (state.isAir() || state.hasBlockEntity() || !state.getFluidState().isEmpty()) continue;
+                    if (!state.is(BlockTags.LEAVES) && state.getCollisionShape(level(), pos).isEmpty()) continue;
+                    float hardness = state.getDestroySpeed(level(), pos);
+                    if (hardness < 0 || hardness >= 25) continue;
+                    if (state.is(BlockTags.MINEABLE_WITH_PICKAXE)) {
+                        if (getTarget() == null || hardLeft <= 0) continue;
+                        hardLeft -= hardness > 1.5F ? 2 : 1;
+                        rammed = true;
+                    }
+                    broken--;
+                    if (state.is(BlockTags.LEAVES)) {
+                        level().destroyBlock(pos, false, this);
+                    } else if (flying > 0) {
+                        flying--;
+                        fling(pos, state, fx, fz);
+                        // A broken trunk brings down the logs above it.
+                        if (state.is(BlockTags.LOGS)) {
+                            for (BlockPos above = pos.above(); flying > 0
+                                    && level().getBlockState(above).is(BlockTags.LOGS); above = above.above()) {
+                                flying--;
+                                fling(above, level().getBlockState(above), fx, fz);
+                            }
+                        }
+                    } else {
+                        level().destroyBlock(pos, true, this);
+                    }
+                }
+            }
+        }
+        if (rammed) {
+            ramCooldown = 60;
+            playSound(GulhaMod.STEP.get(), 5.0F, 0.6F);
+        }
+    }
+
+    private void fling(BlockPos pos, BlockState state, double fx, double fz) {
+        level().levelEvent(2001, pos, Block.getId(state));
+        FallingBlockEntity block = FallingBlockEntity.fall(level(), pos, state);
+        block.setDeltaMovement(fx * 0.35 + (random.nextDouble() - 0.5) * 0.3, 0.25 + random.nextDouble() * 0.3,
+                fz * 0.35 + (random.nextDouble() - 0.5) * 0.3);
+        block.hurtMarked = true;
     }
 
     // No body pushing, so players and mobs can walk under it. It can still be hit.

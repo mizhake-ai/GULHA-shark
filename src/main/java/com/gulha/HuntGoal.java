@@ -1,5 +1,6 @@
 package com.gulha;
 
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -133,8 +134,8 @@ class HuntGoal extends Goal {
         gulha.getLookControl().setLookAt(target, 30, 30);
         if (inReach(target, 0)) {
             gulha.getNavigation().stop();
-            face(target);
-            if (cooldown == 0) {
+            if (face(target) && cooldown == 0) {
+                gulha.aimAt(target);
                 busy = 20;
                 cooldown = 35;
                 gulha.act(Gulha.BITE);
@@ -156,10 +157,13 @@ class HuntGoal extends Goal {
         return dx * dx + dz * dz <= reach * reach && dy > -4 && dy < 9;
     }
 
-    private void face(LivingEntity target) {
+    /** Turns the heavy body step by step; true once the prey is in front. */
+    private boolean face(LivingEntity target) {
         float yaw = (float) (Math.toDegrees(Math.atan2(target.getZ() - gulha.getZ(), target.getX() - gulha.getX())) - 90);
-        gulha.setYRot(yaw);
-        gulha.yBodyRot = yaw;
+        float turned = Mth.approachDegrees(gulha.getYRot(), yaw, 12);
+        gulha.setYRot(turned);
+        gulha.yBodyRot = turned;
+        return Math.abs(Mth.wrapDegrees(yaw - turned)) < 30;
     }
 
     private void snap(LivingEntity target) {

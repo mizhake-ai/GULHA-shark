@@ -1,4 +1,4 @@
-# GULHA — Fase 2 (Forge 1.20.1)
+# GULHA — Fase 2.1 (Forge 1.20.1)
 
 ## Compilar en GitHub
 1. Crea un repositorio nuevo.
