@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="Code: All Rights Reserved. Model: CC BY 4.0 (GenEugene)"
+[[mods]]
+modId="gulha"
+version="0.1.0"
+displayName="GULHA"
+authors="GULHA team"
+credits="Model 'Megalodon Rex (WIP#3) Animating' by GenEugene, CC BY 4.0 (modified)"
+description='''An ancient, insatiable creature.'''
+[[dependencies.gulha]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.gulha]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.21)"
+ordering="NONE"
+side="BOTH"

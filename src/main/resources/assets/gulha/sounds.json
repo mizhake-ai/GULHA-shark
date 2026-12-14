@@ -1,0 +1,33 @@
+{
+ "breath": {
+  "subtitle": "subtitles.gulha.breath",
+  "sounds": [
+   "gulha:breath0"
+  ]
+ },
+ "growl": {
+  "subtitle": "subtitles.gulha.growl",
+  "sounds": [
+   "gulha:growl0",
+   "gulha:growl1"
+  ]
+ },
+ "step": {
+  "subtitle": "subtitles.gulha.step",
+  "sounds": [
+   "gulha:step0"
+  ]
+ },
+ "hurt": {
+  "subtitle": "subtitles.gulha.hurt",
+  "sounds": [
+   "gulha:hurt0"
+  ]
+ },
+ "roar": {
+  "subtitle": "subtitles.gulha.roar",
+  "sounds": [
+   "gulha:roar0"
+  ]
+ }
+}
