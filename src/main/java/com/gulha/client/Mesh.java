@@ -207,13 +207,13 @@ final class Mesh {
             for (int k = 0; k < 4; k++) {
                 float w = weights[v * 4 + k];
                 if (w == 0) continue;
-                Matrix4f m = skin[joints[v * 4 + k]];
-                px += w * (m.m00() * x + m.m10() * y + m.m20() * z + m.m30());
-                py += w * (m.m01() * x + m.m11() * y + m.m21() * z + m.m31());
-                pz += w * (m.m02() * x + m.m12() * y + m.m22() * z + m.m32());
-                ox += w * (m.m00() * nx + m.m10() * ny + m.m20() * nz);
-                oy += w * (m.m01() * nx + m.m11() * ny + m.m21() * nz);
-                oz += w * (m.m02() * nx + m.m12() * ny + m.m22() * nz);
+                Matrix4f bm = skin[joints[v * 4 + k]];
+                px += w * (bm.m00() * x + bm.m10() * y + bm.m20() * z + bm.m30());
+                py += w * (bm.m01() * x + bm.m11() * y + bm.m21() * z + bm.m31());
+                pz += w * (bm.m02() * x + bm.m12() * y + bm.m22() * z + bm.m32());
+                ox += w * (bm.m00() * nx + bm.m10() * ny + bm.m20() * nz);
+                oy += w * (bm.m01() * nx + bm.m11() * ny + bm.m21() * nz);
+                oz += w * (bm.m02() * nx + bm.m12() * ny + bm.m22() * nz);
             }
             float len = (float) Math.sqrt(ox * ox + oy * oy + oz * oz);
             if (len < 1.0E-6F) len = 1;
