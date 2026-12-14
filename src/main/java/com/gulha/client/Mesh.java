@@ -15,7 +15,7 @@ final class Mesh {
     static final int IDLE = 0, WALK = 1;
     private static Mesh instance;
 
-    final int bones, vertices;
+    final int bones, vertices, eyeTriangles;
     final float minY;
     final int[] parent, joints, triangles;
     final Matrix4f[] pre, inverseBind, global, skin;
@@ -69,6 +69,7 @@ final class Mesh {
             for (int k = 0; k < 4; k++) weights[v * 4 + k] = in.readFloat();
         }
         triangles = new int[in.readInt() * 3];
+        eyeTriangles = in.readInt();
         for (int i = 0; i < triangles.length; i++) triangles[i] = in.readInt();
         for (int a = 0; a < 2; a++) {
             frames[a] = in.readInt();

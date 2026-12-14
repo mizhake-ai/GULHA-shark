@@ -17,22 +17,23 @@ import org.joml.Matrix4f;
 
 public class GulhaRenderer extends EntityRenderer<Gulha> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha.png");
-    /** About 13 blocks long and 6 tall, like a very large T. rex. */
-    private static final float SCALE = 1.33F;
-    /** How much walk distance one full animation cycle covers. Raise it if the feet move too fast. */
-    private static final float STRIDE = 32.0F;
+    /** About 18 blocks long and 8.5 tall. */
+    private static final float SCALE = 1.85F;
+    private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
+    /** Blocks travelled per walk cycle. Raise it if the feet move too fast. */
+    private static final float STRIDE = 11.0F;
 
     public GulhaRenderer(EntityRendererProvider.Context context) {
         super(context);
-        shadowRadius = 2.8F;
+        shadowRadius = 3.8F;
     }
 
     @Override
     public void render(Gulha e, float yaw, float partial, PoseStack stack, MultiBufferSource buffers, int light) {
         Mesh mesh = Mesh.get();
-        float walk = Mth.clamp(e.walkAnimation.speed(partial) * 2.5F, 0, 1);
+        float walk = Mth.lerp(partial, e.walkBlendO, e.walkBlend);
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
-        float walkPhase = e.walkAnimation.position(partial) / STRIDE;
+        float walkPhase = Mth.lerp(partial, e.walkDistanceO, e.walkDistance) / STRIDE;
         mesh.pose(idlePhase, walkPhase, walk);
 
         stack.pushPose();
@@ -53,6 +54,20 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                         .uv(mesh.uv[v * 2], mesh.uv[v * 2 + 1])
                         .overlayCoords(overlay)
                         .uv2(light)
+                        .normal(normals, mesh.outNormal[v * 3], mesh.outNormal[v * 3 + 1], mesh.outNormal[v * 3 + 2])
+                        .endVertex();
+            }
+        }
+        // Glowing eyes, visible in the dark.
+        VertexConsumer glow = buffers.getBuffer(RenderType.eyes(EYES));
+        for (int i = t.length - mesh.eyeTriangles * 3; i < t.length; i += 3) {
+            for (int c = 0; c < 4; c++) {
+                int v = t[i + Math.min(c, 2)];
+                glow.vertex(pose, mesh.outPosition[v * 3], mesh.outPosition[v * 3 + 1], mesh.outPosition[v * 3 + 2])
+                        .color(255, 255, 255, 255)
+                        .uv(0.5F, 0.5F)
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(15728880)
                         .normal(normals, mesh.outNormal[v * 3], mesh.outNormal[v * 3 + 1], mesh.outNormal[v * 3 + 2])
                         .endVertex();
             }
