@@ -20,8 +20,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     /** About 18 blocks long and 8.5 tall. */
     private static final float SCALE = 1.85F;
     private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
-    /** Blocks travelled per walk cycle. Raise it if the feet move too fast. */
-    private static final float STRIDE = 11.0F;
+    /** Walk distance per animation cycle. Raise it if the feet move too fast. */
+    private static final float STRIDE = 44.0F;
 
     public GulhaRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -31,9 +31,9 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     @Override
     public void render(Gulha e, float yaw, float partial, PoseStack stack, MultiBufferSource buffers, int light) {
         Mesh mesh = Mesh.get();
-        float walk = Mth.lerp(partial, e.walkBlendO, e.walkBlend);
+        float walk = Mth.clamp(e.walkAnimation.speed(partial) * 2.5F, 0, 1);
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
-        float walkPhase = Mth.lerp(partial, e.walkDistanceO, e.walkDistance) / STRIDE;
+        float walkPhase = e.walkAnimation.position(partial) / STRIDE;
         mesh.pose(idlePhase, walkPhase, walk);
 
         stack.pushPose();

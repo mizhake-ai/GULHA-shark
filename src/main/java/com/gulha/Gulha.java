@@ -3,6 +3,7 @@ package com.gulha;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -18,8 +19,6 @@ import net.minecraft.world.phys.AABB;
 /** Phase 1: the creature exists, wanders, breathes and walks. */
 public class Gulha extends Monster {
     private double stepDistance;
-    /** Client-side gait, driven by the distance really moved. */
-    public float walkDistance, walkDistanceO, walkBlend, walkBlendO;
 
     public Gulha(EntityType<? extends Gulha> type, Level level) {
         super(type, level);
@@ -47,13 +46,7 @@ public class Gulha extends Monster {
         super.tick();
         double dx = getX() - xo, dz = getZ() - zo;
         float moved = (float) Math.sqrt(dx * dx + dz * dz);
-        if (level().isClientSide) {
-            walkDistanceO = walkDistance;
-            walkBlendO = walkBlend;
-            walkDistance += Math.min(moved, 1.0F);
-            // Any visible movement plays the full walk, so it never glides.
-            walkBlend += Math.max(-0.1F, Math.min(0.2F, (moved > 0.004F ? 1.0F : 0.0F) - walkBlend));
-        } else if (onGround() && getNavigation().isDone() && hurtTime == 0) {
+        if (!level().isClientSide && onGround() && getNavigation().isDone() && hurtTime == 0) {
             // Stop dead when there is nowhere to go.
             setZza(0);
             setDeltaMovement(getDeltaMovement().multiply(0, 1, 0));
@@ -66,6 +59,10 @@ public class Gulha extends Monster {
             }
         }
     }
+
+    // No body pushing, so players and mobs can walk under it. It can still be hit.
+    @Override public boolean isPushable() { return false; }
+    @Override protected void doPush(Entity other) { }
 
     @Override protected void playStepSound(BlockPos pos, BlockState state) { }
     @Override protected SoundEvent getAmbientSound() { return random.nextBoolean() ? GulhaMod.BREATH.get() : GulhaMod.GROWL.get(); }
