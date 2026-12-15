@@ -9,6 +9,7 @@ public final class Hold {
             case TOSS -> 74;
             case GULP -> 50;
             case SLAM -> 64;
+            case SPIT_SIDE -> 28;
             default -> 30;
         };
     }

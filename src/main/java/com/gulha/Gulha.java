@@ -32,6 +32,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.ForgeEventFactory;
@@ -40,10 +41,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Gulha extends Monster {
-    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8;
+    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10;
 
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> BURROW = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Float> AIM = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
 
     /** Ticks since the current action began, counted on both sides. */
@@ -57,7 +59,9 @@ public class Gulha extends Monster {
     float driveYaw;
     double driveSpeed;
     private int wanderTime, stuckTime, detourTime, detourSide = 1;
-    private int ramCooldown;
+    private int ramCooldown, burrowTimer, ambushTimer;
+    private boolean leaping;
+    private double leapVy, leapX, leapZ;
     private final Map<BlockPos, Integer> damaged = new HashMap<>();
 
     /** Rotten meat stored up for the toxic breath, 0 to 5. */
@@ -104,10 +108,14 @@ public class Gulha extends Monster {
         entityData.define(ACTION, NONE);
         entityData.define(KIND, 0);
         entityData.define(AIM, 0.0F);
+        entityData.define(BURROW, false);
     }
 
     public int action() { return entityData.get(ACTION); }
     public int kind() { return entityData.get(KIND); }
+    public boolean burrowed() { return entityData.get(BURROW); }
+    public boolean leaping() { return leaping; }
+
     public float aim() { return entityData.get(AIM); }
     void setKind(int kind) { entityData.set(KIND, kind); }
     void resetAim() { entityData.set(AIM, 0.0F); }
@@ -145,7 +153,10 @@ public class Gulha extends Monster {
         breathBar.setProgress(toxin / 5.0F);
         breathBar.setVisible(toxin > 0);
         if (burpIn > 0 && --burpIn == 0) burp();
-        if (tickCount % 2 == 0 && (driveSpeed > 0 || getTarget() != null) && ForgeEventFactory.getMobGriefingEvent(level(), this)) {
+        int act = action();
+        if (act == LAND && actionTicks >= 26) act(NONE);
+        if ((act == SCREECH || act == SNIFF) && getTarget() == null && actionTicks >= 60) act(NONE);
+        if (tickCount % 2 == 0 && !burrowed() && !leaping && (driveSpeed > 0 || getTarget() != null) && ForgeEventFactory.getMobGriefingEvent(level(), this)) {
             demolish();
         }
         if (onGround()) {
@@ -189,16 +200,232 @@ public class Gulha extends Monster {
         return pos.getY();
     }
 
+    private boolean canBurrow() {
+        BlockState under = level().getBlockState(getOnPos());
+        return onGround() && !swimmingDeep() && (natural(under) || under.is(BlockTags.DIRT) || under.is(Blocks.GRASS_BLOCK)
+                || under.is(BlockTags.SAND) || under.is(BlockTags.BASE_STONE_OVERWORLD));
+    }
+
+    private LivingEntity nearestAnimal() {
+        LivingEntity best = null;
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(100),
+                x -> x != this && x.isAlive() && !(x instanceof Gulha) && !(x instanceof net.minecraft.world.entity.player.Player))) {
+            if (best == null || distanceToSqr(e) < distanceToSqr(best)) best = e;
+        }
+        return best;
+    }
+
+    /** What he does when nothing is hunting him: look for food, patrol, mark his ground, sink and cruise. */
     private void wander() {
+        if (burrowed()) {
+            if (--wanderTime <= 0) {
+                wanderTime = 100 + random.nextInt(150);
+                driveYaw = getYRot() + random.nextInt(121) - 60;
+            }
+            if (--burrowTimer <= 0) surface(false);
+            return;
+        }
         if (--wanderTime > 0) return;
         wanderTime = 80 + random.nextInt(120);
-        if (random.nextInt(3) == 0 && !swimmingDeep()) {
+        boolean hungry = getHealth() < getMaxHealth() * 0.8F || fed == 0;
+        int roll = random.nextInt(100);
+        LivingEntity animal = hungry && roll < 45 ? nearestAnimal() : null;
+        if (animal != null) {
+            // Goes to see what the animals in his range are doing.
+            driveYaw = (float) (Math.toDegrees(Math.atan2(animal.getZ() - getZ(), animal.getX() - getX())) - 90);
+            driveSpeed = 0.16;
+            wanderTime = 60;
+        } else if (roll < 18) {
+            // Marks his territory.
+            act(SCREECH);
+            playSound(GulhaMod.ROAR.get(), 6.0F, 0.9F);
+            driveSpeed = 0;
+        } else if (roll < 32) {
+            act(SNIFF);
+            playSound(GulhaMod.SNIFF.get(), 4.0F, 1.0F);
+            driveSpeed = 0;
+        } else if (roll < 62 && (canBurrow() || swimmingDeep())) {
+            burrowTimer = 500 + random.nextInt(700);
+            if (!swimmingDeep()) dive();
+            wanderTime = 40;
+        } else if (roll < 74) {
+            // Moves on to another part of his territory.
+            driveYaw = getYRot() + random.nextInt(181) - 90;
+            driveSpeed = 0.14;
+            wanderTime = 220;
+        } else if (roll < 84) {
             driveSpeed = 0;
         } else {
             driveSpeed = 0.09;
             driveYaw = getYRot() + random.nextInt(161) - 80;
         }
     }
+
+    /** Sinks into the ground, leaving only the back fins above it. */
+    void dive() {
+        entityData.set(BURROW, true);
+        noPhysics = true;
+        setNoGravity(true);
+        playSound(GulhaMod.DIG.get(), 5.0F, 0.9F);
+        ambushTimer = 0;
+    }
+
+    /** Bursts out of the ground or the water. {@code attack}: higher jump, towards the prey. */
+    void surface(boolean attack) {
+        LivingEntity target = getTarget();
+        double vy = attack ? 1.6 : 1.3;
+        double hx = 0, hz = 0;
+        if (attack && target != null) {
+            double dx = target.getX() - getX(), dz = target.getZ() - getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            double speed = Math.min(0.6, dist / 26.0);
+            if (dist > 0.01) {
+                hx = dx / dist * speed;
+                hz = dz / dist * speed;
+                setYRot((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90));
+                yBodyRot = getYRot();
+            }
+        }
+        boolean water = swimmingDeep();
+        entityData.set(BURROW, false);
+        leaping = true;
+        leapVy = vy;
+        leapX = hx;
+        leapZ = hz;
+        noPhysics = true;
+        setNoGravity(true);
+        act(LEAP);
+        playSound(water ? GulhaMod.EMERGE_WATER.get() : GulhaMod.EMERGE.get(), 8.0F, 1.0F);
+        burst(attack ? 160 : 90);
+    }
+
+    private void burst(int amount) {
+        if (!(level() instanceof ServerLevel server)) return;
+        double top = server.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) getX(), (int) getZ());
+        if (swimmingDeep()) {
+            server.sendParticles(ParticleTypes.SPLASH, getX(), top + 0.2, getZ(), amount * 2, 3.0, 0.4, 3.0, 0.6);
+            server.sendParticles(ParticleTypes.BUBBLE_POP, getX(), top + 0.2, getZ(), amount, 3.0, 0.4, 3.0, 0.3);
+        } else {
+            BlockState ground = server.getBlockState(BlockPos.containing(getX(), top - 1, getZ()));
+            if (!ground.isAir()) {
+                server.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground), getX(), top + 0.3, getZ(), amount * 2, 2.5, 0.5, 2.5, 0.5);
+            }
+            server.sendParticles(ParticleTypes.POOF, getX(), top + 0.3, getZ(), amount / 2, 2.5, 0.5, 2.5, 0.2);
+        }
+    }
+
+    /** Warning of the attack: earth or water boils for a couple of seconds where he will come out. */
+    private boolean ambushStep(LivingEntity target, boolean water) {
+        double dx = target.getX() - getX(), dz = target.getZ() - getZ();
+        double flat = Math.sqrt(dx * dx + dz * dz);
+        if (flat > 16 || (water && target.isInWater()) ) {
+            ambushTimer = 0;
+            return false;
+        }
+        ServerLevel server = (ServerLevel) level();
+        if (ambushTimer == 0) ambushTimer = 55;
+        ambushTimer--;
+        // The earth jumps in the middle and less around it, on the spot where he is heading.
+        double tx = target.getX(), tz = target.getZ();
+        BlockState ground = server.getBlockState(BlockPos.containing(tx, target.getY() - 0.5, tz));
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oz = -1; oz <= 1; oz++) {
+                int amount = ox == 0 && oz == 0 ? 6 : 2;
+                if (water) server.sendParticles(ParticleTypes.SPLASH, tx + ox * 2, target.getY() + 0.9, tz + oz * 2, amount * 2, 0.4, 0.1, 0.4, 0.15);
+                else if (!ground.isAir()) server.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground),
+                        tx + ox * 2, target.getY() + 0.2, tz + oz * 2, amount, 0.5, 0.1, 0.5, 0.3);
+            }
+        }
+        if (ambushTimer % 20 == 0) playSound(GulhaMod.DIG.get(), 4.0F, 0.8F);
+        if (ambushTimer <= 0 && flat < 12) {
+            ambushTimer = 0;
+            surface(true);
+            return true;
+        }
+        if (ambushTimer < 0) ambushTimer = 0;
+        return false;
+    }
+
+    private double groundTop() {
+        return level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(getX()), Mth.floor(getZ()));
+    }
+
+    /** Underground he swims like a shark in the sea, only the fins show. */
+    private void burrowTravel() {
+        LivingEntity target = getTarget();
+        noPhysics = true;
+        double speed = 0.12;
+        float wanted = driveYaw;
+        if (target != null) {
+            wanted = (float) (Math.toDegrees(Math.atan2(target.getZ() - getZ(), target.getX() - getX())) - 90);
+            speed = 0.3;
+            if (ambushStep(target, false)) return;
+            if (ambushTimer > 0) speed = 0.05;
+        }
+        float yaw = Mth.approachDegrees(getYRot(), wanted, 6);
+        setYRot(yaw);
+        yBodyRot = yaw;
+        setYHeadRot(yaw);
+        float angle = yaw * Mth.DEG_TO_RAD;
+        double vy = Mth.clamp((groundTop() - 6.8 - getY()) * 0.15, -0.5, 0.5);
+        Vec3 step = new Vec3(-Mth.sin(angle) * speed, vy, Mth.cos(angle) * speed);
+        move(MoverType.SELF, step);
+        setDeltaMovement(Vec3.ZERO);
+        calculateEntityAnimation(false);
+        ServerLevel server = (ServerLevel) level();
+        double top = groundTop();
+        if (tickCount % 2 == 0) {
+            BlockState ground = server.getBlockState(BlockPos.containing(getX(), top - 1, getZ()));
+            double fx = -Mth.sin(angle), fz = Mth.cos(angle);
+            // Earth thrown up to both sides of the fin, a V that fades behind him.
+            for (int k = 0; k < 5; k++) {
+                double back = 1.0 + k * 1.2, side = 0.9 + k * 0.35;
+                for (int s = -1; s <= 1; s += 2) {
+                    double px = getX() + fx * (1.5 - back) + fz * side * s;
+                    double pz = getZ() + fz * (1.5 - back) - fx * side * s;
+                    if (!ground.isAir()) server.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground),
+                            px, top + 0.4, pz, 3, 0.15, 0.2, 0.15, 0.12 - k * 0.02);
+                }
+            }
+            server.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, getX() + fx * 1.5, top + 0.8, getZ() + fz * 1.5, 1, 0.3, 0.1, 0.3, 0.01);
+        }
+        if (tickCount % 40 == 0) playSound(GulhaMod.DIG.get(), 3.0F, 0.9F);
+    }
+
+    /** The jump out of the ground, and the fall. */
+    private void leapTravel() {
+        LivingEntity target = getTarget();
+        double top = groundTop();
+        noPhysics = getY() < top - 0.2;
+        if (target != null && leapVy < 0.3) {
+            leapX += Mth.clamp((target.getX() - getX()) * 0.004, -0.02, 0.02);
+            leapZ += Mth.clamp((target.getZ() - getZ()) * 0.004, -0.02, 0.02);
+        }
+        leapVy = (leapVy - 0.08) * 0.98;
+        move(MoverType.SELF, new Vec3(leapX, leapVy, leapZ));
+        setDeltaMovement(leapX, leapVy, leapZ);
+        if (leapVy < 0 && !noPhysics && (onGround() || swimmingDeep() && getY() <= top - 7)) land();
+        if (tickCount % 20 == 0 && swimmingDeep()) burst(20);
+    }
+
+    private void land() {
+        leaping = false;
+        noPhysics = false;
+        setNoGravity(false);
+        setDeltaMovement(Vec3.ZERO);
+        if (action() != HOLD) act(LAND);
+        playSound(GulhaMod.STEP.get(), 8.0F, 0.5F);
+        burst(60);
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(7, 1, 7))) {
+            if (e == this || !e.canBeSeenAsEnemy() || e == getVehicle()) continue;
+            Vec3 away = new Vec3(e.getX() - getX(), 0, e.getZ() - getZ()).normalize().scale(1.2);
+            e.hurt(damageSources().mobAttack(this), e instanceof net.minecraft.world.entity.player.Player ? 5.0F : 16.0F);
+            e.setDeltaMovement(away.x, 0.6, away.z);
+            e.hurtMarked = true;
+        }
+    }
+
+    @Override public boolean isInWall() { return false; }
 
     /** He steers himself: heavy turns, straight charges, no path finding. */
     @Override
@@ -207,7 +434,16 @@ public class Gulha extends Monster {
             super.travel(input);
             return;
         }
-        if (getTarget() == null && action() == NONE) wander();
+        if (leaping) {
+            leapTravel();
+            return;
+        }
+        if (burrowed()) {
+            if (getTarget() == null) wander();
+            burrowTravel();
+            return;
+        }
+        if (getTarget() == null && (action() == NONE || action() == SCREECH || action() == SNIFF)) wander();
         boolean water = swimmingDeep();
         boolean busy = action() != NONE && action() != STALK;
         double speed = busy ? 0 : driveSpeed;
@@ -235,6 +471,7 @@ public class Gulha extends Monster {
             double depth = surface - 7.4;
             LivingEntity target = getTarget();
             if (target != null && target.isInWater()) depth = Math.min(depth, target.getY() - 5.0);
+            if (target != null && ambushStep(target, true)) return;
             // Climbs the bank when he runs into it.
             vy = horizontalCollision && speed > 0 ? 0.4 : Mth.clamp((depth - getY()) * 0.08, -0.25, 0.25);
             if (tickCount % 3 == 0 && level() instanceof ServerLevel server) {
@@ -291,8 +528,8 @@ public class Gulha extends Monster {
                     if (!leaves && state.getCollisionShape(level(), pos).isEmpty()) continue;
                     float hardness = state.getDestroySpeed(level(), pos);
                     if (hardness < 0) continue;
-                    if (natural(state) && level().getBlockState(pos.above(2)).isAir()) continue;
-                    boolean soft = leaves || hardness <= 0.8F || state.is(BlockTags.MINEABLE_WITH_AXE)
+                    if (natural(state) && stuckTime < 20 && level().getBlockState(pos.above(2)).isAir()) continue;
+                    boolean soft = (natural(state) && stuckTime >= 20) || leaves || hardness <= 0.8F || state.is(BlockTags.MINEABLE_WITH_AXE)
                             || state.is(BlockTags.MINEABLE_WITH_SHOVEL);
                     if (!soft) {
                         if (getTarget() == null || ramCooldown > 0) continue;

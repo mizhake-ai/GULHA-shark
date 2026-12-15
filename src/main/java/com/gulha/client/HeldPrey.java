@@ -4,6 +4,9 @@ import com.gulha.Gulha;
 import com.gulha.GulhaMod;
 import com.gulha.Hold;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -19,10 +22,16 @@ public class HeldPrey {
     @SubscribeEvent
     public static void place(RenderLivingEvent.Pre<?, ?> event) {
         LivingEntity prey = event.getEntity();
+        MobEffectInstance stun = prey.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+        if (prey.getVehicle() == null && stun != null && stun.getAmplifier() >= 6) {
+            event.getPoseStack().translate(0, prey.getBbWidth() * 0.5F, 0);
+            event.getPoseStack().mulPose(Axis.ZP.rotationDegrees(90.0F));
+            return;
+        }
         if (!(prey.getVehicle() instanceof Gulha g) || g.action() != Gulha.HOLD) return;
+        float partial = event.getPartialTick();
         Vector3f[] jaws = GulhaRenderer.JAWS.get(g.getId());
         if (jaws == null) return;
-        float partial = event.getPartialTick();
         float time = g.actionTicks + partial;
         int kind = g.kind();
         Vector3f at = new Vector3f(jaws[0]);

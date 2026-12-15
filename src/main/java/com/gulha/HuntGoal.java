@@ -3,6 +3,8 @@ package com.gulha;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -49,7 +51,7 @@ class HuntGoal extends Goal {
     private boolean senses(LivingEntity e) {
         double d = gulha.distanceTo(e);
         if (d > RANGE) return false;
-        if (!(e instanceof Player) || d < 12) return true;
+        if (!(e instanceof Player) || d < 24 || (e.isInWater() && d < 60)) return true;
         if (e.isCrouching()) return false;
         Vec3 before = heard.get(e.getUUID());
         if (before != null && before.distanceToSqr(e.position()) > 0.04) return true;
@@ -71,10 +73,10 @@ class HuntGoal extends Goal {
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
         for (LivingEntity e : gulha.level().getEntitiesOfClass(LivingEntity.class,
-                gulha.getBoundingBox().inflate(RANGE, 40, RANGE), this::prey)) {
+                gulha.getBoundingBox().inflate(RANGE), this::prey)) {
             now.put(e.getUUID(), e.position());
             // Things far above or below count as farther away.
-            double score = gulha.distanceTo(e) + 3 * Math.abs(e.getY() - gulha.getY());
+            double score = gulha.distanceTo(e) + Math.abs(e.getY() - gulha.getY());
             if (score < bestScore && ignored.getOrDefault(e.getUUID(), 0) < gulha.tickCount && wants(e) && senses(e)) {
                 best = e;
                 bestScore = score;
@@ -111,6 +113,7 @@ class HuntGoal extends Goal {
         closest = Double.MAX_VALUE;
         busy = 0;
         watched = 0;
+        if (gulha.burrowed()) return;
         prevTarget = gulha.getTarget();
         LivingEntity target = prevTarget;
         // A player who has not hurt him is studied first.
@@ -155,6 +158,19 @@ class HuntGoal extends Goal {
             closest = Double.MAX_VALUE;
             noProgress = 0;
             lost = 0;
+        }
+        if (gulha.leaping()) {
+            // In the air with open jaws: bites whatever comes within reach.
+            if (prey(target) && cooldown == 0 && inReach(target, 1.5) && gulha.action() != Gulha.BITE) {
+                gulha.aimAt(target);
+                snap(target);
+                cooldown = 30;
+            }
+            return;
+        }
+        if (gulha.burrowed()) {
+            if (!prey(target)) gulha.setTarget(null);
+            return;
         }
         if (gulha.action() == Gulha.STALK && stalk(target)) return;
         if (--scanTime <= 0) {
@@ -294,6 +310,7 @@ class HuntGoal extends Goal {
     }
 
     private void devour() {
+        ServerLevel level = (ServerLevel) gulha.level();
         int t = gulha.actionTicks, kind = gulha.kind();
         // Slammed onto the ground and left stunned before he picks it up again.
         boolean dropped = kind == Hold.SLAM && t > 28 && t < 46;
@@ -305,14 +322,19 @@ class HuntGoal extends Goal {
         }
         if (kind == Hold.SLAM && t == 28) {
             held.stopRiding();
-            Vec3 floor = gulha.mouth(7, 0.1, 0);
-            held.teleportTo(floor.x, floor.y, floor.z);
+            Vec3 floor = gulha.mouth(7, 0, 0);
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(floor.x), (int) Math.floor(floor.z));
+            held.teleportTo(floor.x, top <= gulha.getY() + 6 ? top : gulha.getY(), floor.z);
+            if (held instanceof Mob mob) mob.setNoAi(true);
+            gulha.aimAt(held);
             held.hurt(gulha.damageSources().mobAttack(gulha), held instanceof Player ? 1.0F : 4.0F);
             held.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 6), gulha);
             gulha.playSound(GulhaMod.STEP.get(), 5.0F, 0.6F);
         }
-        if (kind == Hold.SLAM && t == 46) held.startRiding(gulha, true);
-        ServerLevel level = (ServerLevel) gulha.level();
+        if (kind == Hold.SLAM && t == 46) {
+            if (held instanceof Mob mob) mob.setNoAi(false);
+            held.startRiding(gulha, true);
+        }
         double[] p = Hold.mouth(kind, t);
         Vec3 at = gulha.mouth(p[0], p[1], p[2]);
         if (t % 4 == 0 && (kind != Hold.TOSS || t < 40)) {
@@ -329,9 +351,13 @@ class HuntGoal extends Goal {
             // Not meat: thrown away.
             Vec3 away = gulha.mouth(p[0] + 4, p[1], kind == Hold.SPIT_SIDE ? 9 : 0).subtract(at).normalize().scale(2.8);
             food.teleportTo(at.x, at.y, at.z);
-            food.setDeltaMovement(away.x, kind == Hold.SPIT_SIDE ? 0.9 : -1.6, away.z);
+            Vec3 left = gulha.mouth(0, 0, 1).subtract(gulha.mouth(0, 0, 0));
+            Vec3 front = gulha.mouth(1, 0, 0).subtract(gulha.mouth(0, 0, 0));
+            // Flung hard sideways with a whip of the head, or hurled down in front of him.
+            Vec3 shot = kind == Hold.SPIT_SIDE ? left.scale(3.2).add(front.scale(0.6)) : front.scale(1.3);
+            food.setDeltaMovement(shot.x, kind == Hold.SPIT_SIDE ? 0.5 : -3.0, shot.z);
             food.hurtMarked = true;
-            food.hurt(gulha.damageSources().mobAttack(gulha), 14.0F);
+            food.hurt(gulha.damageSources().mobAttack(gulha), 20.0F);
             gulha.act(Gulha.NONE);
             ignored.put(food.getUUID(), gulha.tickCount + 300);
             return;

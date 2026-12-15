@@ -6,7 +6,9 @@ import com.gulha.Hold;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -35,6 +37,9 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     @Override
     public void render(Gulha e, float yaw, float partial, PoseStack stack, MultiBufferSource buffers, int light) {
         Mesh mesh = Mesh.get();
+        if (e.burrowed()) {
+            light = LevelRenderer.getLightColor(e.level(), BlockPos.containing(e.getX(), e.getY() + 7.5, e.getZ()));
+        }
         float walk = Mth.clamp(e.walkAnimation.speed(partial) * 2.5F, 0, 1);
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
         float walkPhase = Mth.lerp(partial, e.gaitO, e.gait);
@@ -58,10 +63,13 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             case Gulha.HOLD -> {
                 int kind = e.kind();
                 double[] p = Hold.mouth(kind, time);
+                float slam = kind == Hold.SLAM && time >= 28 && time < 60 ? 1.0F - Mth.clamp((time - 46) / 14.0F, 0, 1) : 0;
+                float reach = Math.max(-aim, 0) * slam;
                 m.turn = (float) p[2] * 0.22F;
                 m.pitch = (float) (p[1] - 6) * 0.1F;
-                m.crouch = (float) Math.max(0, 5 - p[1]) * 0.13F;
+                m.crouch = (float) Math.max(0, 5 - p[1]) * 0.13F * (1 - slam) + 0.65F * reach;
                 m.lean = -m.crouch * 0.4F;
+                m.pitch = m.pitch * (1 - slam) - 0.4F * reach;
                 boolean gaping = (kind == Hold.TOSS && time > 40) || (kind == Hold.SLAM && time > 30 && time < 50);
                 m.jaw = gaping ? 0.75F : 0.22F;
             }
@@ -78,6 +86,19 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.lean = -0.18F;
                 m.pitch = -0.1F;
                 m.turn += 0.25F * Mth.sin(time * 0.06F);
+            }
+            case Gulha.LEAP -> {
+                m.jaw = 0.85F;
+                m.pitch = 0.25F;
+                m.tuck = 0.5F;
+                m.crouch = 0;
+            }
+            case Gulha.LAND -> {
+                float k = Mth.sin(Mth.clamp(time / 26.0F, 0, 1) * Mth.PI);
+                m.crouch = 0.8F * k;
+                m.lean = -0.2F * k;
+                m.pitch = -0.15F * k;
+                m.jaw = 0.3F * k;
             }
             case Gulha.BREATH -> {
                 float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
@@ -122,7 +143,15 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             default -> m.turn = -Mth.clamp(Mth.wrapDegrees(Mth.rotLerp(partial, e.yHeadRotO, e.yHeadRot)
                     - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD, -0.5F, 0.5F);
         }
-        if (e.swimmingDeep()) {
+        if (e.burrowed()) {
+            walk = 0;
+            m.crouch = 0;
+            m.lean = 0;
+            m.sway = 0.1F;
+            m.wave = 0.07F;
+            m.swayPhase = (e.tickCount + partial) * 0.09F;
+            m.fin = 1.0F;
+        } else if (e.swimmingDeep()) {
             walk = 0;
             m.crouch = 0;
             m.lean = 0;
