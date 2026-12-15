@@ -43,7 +43,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Gulha extends Monster {
-    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10;
+    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10, FALLEN = 11;
 
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
@@ -72,6 +72,20 @@ public class Gulha extends Monster {
     int toxin;
     /** Ticks until he is hungry for passing animals again. */
     int fed;
+    private int meal;
+    private boolean leapAttack;
+
+    boolean hungry() { return fed <= 0; }
+
+    /** Called after each kill: a meal is 3 to 7 animals, big ones count double. */
+    void ate(float size) {
+        if (meal <= 0) meal = 3 + random.nextInt(5);
+        meal -= size >= 20 ? 2 : 1;
+        if (meal <= 0) {
+            meal = 0;
+            fed = 3600 + random.nextInt(2400);
+        }
+    }
     private int burpIn;
     private final ServerBossEvent breathBar = new ServerBossEvent(Component.translatable("bossbar.gulha.breath"),
             BossEvent.BossBarColor.GREEN, BossEvent.BossBarOverlay.NOTCHED_10);
@@ -161,6 +175,8 @@ public class Gulha extends Monster {
         int act = action();
         if (act == LAND && actionTicks >= 26) act(NONE);
         if ((act == SCREECH || act == SNIFF) && getTarget() == null && actionTicks >= 60) act(NONE);
+        if (act == STALK && getTarget() == null && actionTicks >= 90) act(NONE);
+        if (act == FALLEN && actionTicks >= 68) act(NONE);
         if (tickCount % 2 == 0 && !burrowed() && !leaping && (driveSpeed > 0 || getTarget() != null) && ForgeEventFactory.getMobGriefingEvent(level(), this)) {
             demolish();
         }
@@ -232,38 +248,71 @@ public class Gulha extends Monster {
         }
         if (--wanderTime > 0) return;
         wanderTime = 80 + random.nextInt(120);
-        boolean hungry = getHealth() < getMaxHealth() * 0.8F || fed == 0;
         int roll = random.nextInt(100);
-        LivingEntity animal = hungry && roll < 45 ? nearestAnimal() : null;
-        if (animal != null) {
-            // Goes to see what the animals in his range are doing.
-            driveYaw = (float) (Math.toDegrees(Math.atan2(animal.getZ() - getZ(), animal.getX() - getX())) - 90);
-            driveSpeed = 0.16;
-            wanderTime = 60;
-        } else if (roll < 18) {
+        if (hungry() && roll < 65) {
+            LivingEntity animal = nearestAnimal();
+            if (animal != null) {
+                // Goes to see what the animals in his range are doing, and eats.
+                driveYaw = (float) (Math.toDegrees(Math.atan2(animal.getZ() - getZ(), animal.getX() - getX())) - 90);
+                driveSpeed = 0.2;
+                wanderTime = 50;
+                if ((canBurrow() || swimmingDeep()) && random.nextInt(3) == 0) {
+                    burrowTimer = 400 + random.nextInt(400);
+                    if (!swimmingDeep()) dive();
+                }
+                return;
+            }
+        }
+        Float water = roll >= 44 && roll < 58 ? findWater() : null;
+        if (roll < 10) {
             // Marks his territory.
             act(SCREECH);
             playSound(GulhaMod.ROAR.get(), 3.5F, 0.9F);
             driveSpeed = 0;
-        } else if (roll < 32) {
+        } else if (roll < 20) {
             act(SNIFF);
             playSound(GulhaMod.SNIFF.get(), 2.0F, 1.0F);
             driveSpeed = 0;
-        } else if (roll < 66 && (canBurrow() || swimmingDeep())) {
+        } else if (roll < 32) {
+            // Creeps along low, searching.
+            act(STALK);
+            driveSpeed = 0.06;
+            driveYaw = getYRot() + random.nextInt(61) - 30;
+            wanderTime = 90;
+        } else if (roll < 46 && (canBurrow() || swimmingDeep())) {
             burrowTimer = 500 + random.nextInt(700);
             if (!swimmingDeep()) dive();
             wanderTime = 40;
-        } else if (roll < 76) {
+        } else if (water != null) {
+            driveYaw = water;
+            driveSpeed = 0.2;
+            wanderTime = 180;
+        } else if (roll < 74) {
             // Moves on to another part of his territory.
             driveYaw = getYRot() + random.nextInt(181) - 90;
             driveSpeed = 0.14;
             wanderTime = 220;
-        } else if (roll < 86) {
+        } else if (roll < 80) {
             driveSpeed = 0;
         } else {
             driveSpeed = 0.09;
             driveYaw = getYRot() + random.nextInt(161) - 80;
         }
+    }
+
+    /** Direction to nearby open water, or null. */
+    private Float findWater() {
+        for (int r = 10; r <= 40; r += 10) {
+            for (int k = 0; k < 8; k++) {
+                double angle = k * Math.PI / 4;
+                int x = Mth.floor(getX() + Math.cos(angle) * r), z = Mth.floor(getZ() + Math.sin(angle) * r);
+                int y = level().getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                if (level().getFluidState(new BlockPos(x, y, z)).is(FluidTags.WATER)) {
+                    return (float) (Math.toDegrees(Math.atan2(z - getZ(), x - getX())) - 90);
+                }
+            }
+        }
+        return null;
     }
 
     /** Sinks into the ground, leaving only the back fins above it. */
@@ -283,7 +332,7 @@ public class Gulha extends Monster {
         if (attack && target != null) {
             double dx = target.getX() - getX(), dz = target.getZ() - getZ();
             double dist = Math.sqrt(dx * dx + dz * dz);
-            double speed = Math.min(0.6, dist / 26.0);
+            double speed = Math.min(0.7, dist / 33.0);
             if (dist > 0.01) {
                 hx = dx / dist * speed;
                 hz = dz / dist * speed;
@@ -291,7 +340,8 @@ public class Gulha extends Monster {
                 yBodyRot = getYRot();
             }
         }
-        boolean water = swimmingDeep();
+        boolean water = level().getFluidState(BlockPos.containing(getX(), groundTop() - 1, getZ())).is(FluidTags.WATER);
+        leapAttack = attack;
         entityData.set(BURROW, false);
         leaping = true;
         leapVy = vy;
@@ -323,7 +373,7 @@ public class Gulha extends Monster {
     private boolean ambushStep(LivingEntity target, boolean water) {
         double dx = target.getX() - getX(), dz = target.getZ() - getZ();
         double flat = Math.sqrt(dx * dx + dz * dz);
-        if (flat > 16 || (water && target.isInWater()) ) {
+        if (flat > 30 || (water && target.isInWater())) {
             ambushTimer = 0;
             return false;
         }
@@ -342,7 +392,7 @@ public class Gulha extends Monster {
             }
         }
         if (ambushTimer % 20 == 0) playSound(GulhaMod.DIG.get(), 2.0F, 0.8F);
-        if (ambushTimer <= 0 && flat < 12) {
+        if (ambushTimer <= 0 && flat < 14) {
             ambushTimer = 0;
             surface(true);
             return true;
@@ -368,14 +418,14 @@ public class Gulha extends Monster {
             wanted = (float) (Math.toDegrees(Math.atan2(target.getZ() - getZ(), target.getX() - getX())) - 90);
             speed = 0.5;
             if (ambushStep(target, false)) return;
-            if (ambushTimer > 0) speed = 0.05;
+            if (ambushTimer > 0) speed = 0.15;
         }
         float yaw = Mth.approachDegrees(getYRot(), wanted, 6);
         setYRot(yaw);
         yBodyRot = yaw;
         setYHeadRot(yaw);
         float angle = yaw * Mth.DEG_TO_RAD;
-        double vy = Mth.clamp((groundTop() - 8.8 - getY()) * 0.15, -0.5, 0.5);
+        double vy = Mth.clamp((groundTop() - 7.9 - getY()) * 0.15, -0.5, 0.5);
         Vec3 step = new Vec3(-Mth.sin(angle) * speed, vy, Mth.cos(angle) * speed);
         move(MoverType.SELF, step);
         setDeltaMovement(Vec3.ZERO);
@@ -421,7 +471,7 @@ public class Gulha extends Monster {
         noPhysics = false;
         setNoGravity(false);
         setDeltaMovement(Vec3.ZERO);
-        if (action() != HOLD) act(LAND);
+        if (action() != HOLD) act(leapAttack ? FALLEN : LAND);
         playSound(GulhaMod.STEP.get(), 2.0F, 0.5F);
         burst(60);
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(7, 1, 7))) {
@@ -446,7 +496,7 @@ public class Gulha extends Monster {
 
     /** Standing still he only moves his head: looks around, sniffs, raises and lowers it. */
     private void glance() {
-        boolean idle = getTarget() == null && action() == NONE && driveSpeed == 0 && !swimmingDeep();
+        boolean idle = getTarget() == null && (action() == NONE || action() == STALK) && driveSpeed < 0.2 && !swimmingDeep() && !burrowed();
         if (idle && --lookTime <= 0) {
             lookTime = 40 + random.nextInt(90);
             headYaw = random.nextInt(101) - 50;
@@ -495,7 +545,7 @@ public class Gulha extends Monster {
         float yaw = getYRot();
         if (speed > 0) {
             // The head turns first and the body follows.
-            setYHeadRot(Mth.approachDegrees(getYHeadRot(), wanted, 10));
+            if (speed > 0.2) setYHeadRot(Mth.approachDegrees(getYHeadRot(), wanted, 10));
             yaw = Mth.approachDegrees(yaw, wanted, speed > 0.2 ? 7 : 2.5F);
             setYRot(yaw);
             yBodyRot = yaw;

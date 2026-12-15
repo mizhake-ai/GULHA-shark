@@ -52,7 +52,7 @@ class HuntGoal extends Goal {
     private boolean senses(LivingEntity e) {
         double d = gulha.distanceTo(e);
         if (d > RANGE) return false;
-        if (!(e instanceof Player) || d < 24 || (e.isInWater() && d < 60)) return true;
+        if (!(e instanceof Player) || d < 40 || (e.isInWater() && d < 60)) return true;
         if (e.isCrouching()) return false;
         Vec3 before = heard.get(e.getUUID());
         if (before != null && before.distanceToSqr(e.position()) > 0.04) return true;
@@ -66,13 +66,14 @@ class HuntGoal extends Goal {
         if (e instanceof Enemy) return d < 40;
         float health = gulha.getHealth() / gulha.getMaxHealth();
         if (e.getBbWidth() < 0.8F) return health < 0.5F && d < 30;
-        return health < 0.8F || (gulha.fed == 0 && d < 45);
+        return health < 0.8F || gulha.hungry();
     }
 
     /** Prey inside a cave far below, or high up where he cannot reach, is not worth chasing. */
     private boolean reachable(LivingEntity e) {
         double dy = e.getY() - gulha.getY();
-        return dy > -7 && dy < 12;
+        double base = gulha.burrowed() ? 8.0 : gulha.swimmingDeep() ? 7.8 : 0.0;
+        return dy + base > -7 && dy + base < 12;
     }
 
     private void scan() {
@@ -168,7 +169,7 @@ class HuntGoal extends Goal {
         }
         if (gulha.leaping()) {
             // In the air with open jaws: bites whatever comes within reach.
-            if (prey(target) && cooldown == 0 && inReach(target, 1.5) && gulha.action() != Gulha.BITE) {
+            if (prey(target) && cooldown == 0 && inJaws(target) && gulha.action() != Gulha.BITE) {
                 gulha.aimAt(target);
                 snap(target);
                 cooldown = 30;
@@ -305,6 +306,14 @@ class HuntGoal extends Goal {
                 e -> prey(e) && (e instanceof Enemy || e == gulha.getTarget())).size();
     }
 
+    /** Reach from the air: higher and lower than on foot. */
+    private boolean inJaws(LivingEntity target) {
+        double dx = target.getX() - gulha.getX(), dz = target.getZ() - gulha.getZ();
+        double reach = 9.0 + target.getBbWidth() / 2;
+        double dy = target.getY() - gulha.getY();
+        return dx * dx + dz * dz <= reach * reach && dy > -9 && dy < 17;
+    }
+
     private float yawTo(LivingEntity target) {
         return (float) (Math.toDegrees(Math.atan2(target.getZ() - gulha.getZ(), target.getX() - gulha.getX())) - 90);
     }
@@ -328,7 +337,7 @@ class HuntGoal extends Goal {
 
     private void snap(LivingEntity target) {
         gulha.playSound(GulhaMod.BITE.get(), 2.5F, 0.95F);
-        if (!prey(target) || !inReach(target, 2.5)) return;
+        if (!prey(target) || !(gulha.leaping() ? inJaws(target) : inReach(target, 2.5))) return;
         boolean player = target instanceof Player;
         // About four bites for a player; armour does not help.
         float bite = target.getMaxHealth() * 0.26F;
@@ -412,7 +421,7 @@ class HuntGoal extends Goal {
         food.hurt(gulha.damageSources().indirectMagic(gulha, gulha), 1.0E6F);
         // Swallowed: the items drop, but no body is left lying around.
         if (!(food instanceof Player) && !food.isAlive()) food.discard();
-        gulha.fed = 3600;
+        gulha.ate(value);
         if (food instanceof Zombie) {
             gulha.heal(value * 0.5F);
             gulha.digest();

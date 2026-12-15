@@ -72,6 +72,13 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.pitch = m.pitch * (1 - slam) - 0.4F * reach;
                 boolean gaping = (kind == Hold.TOSS && time > 40) || (kind == Hold.SLAM && time > 30 && time < 50);
                 m.jaw = gaping ? 0.75F : 0.22F;
+                // Swallowing: head up and jaws wide open, the prey slides down the throat.
+                if (kind < Hold.SPIT_SIDE) {
+                    float sw = Mth.clamp((time - (Hold.length(kind) - 14)) / 8.0F, 0, 1);
+                    m.pitch = Mth.lerp(sw, m.pitch, 0.55F);
+                    m.jaw = Mth.lerp(sw, m.jaw, 0.9F);
+                    m.lean += 0.2F * sw;
+                }
             }
             case Gulha.TAIL -> {
                 // Pulls the tail back, then lashes it round in a violent whip.
@@ -111,6 +118,13 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                     m.crouch = 0.25F;
                 }
                 m.free = time < 22;
+            }
+            case Gulha.FALLEN -> {
+                // Comes down heavily, rolls onto his side and gets up again.
+                m.crouch = 0.5F;
+                m.jaw = time < 30 ? 0.15F : 0;
+                m.pitch = -0.2F;
+                m.tuck = 0.3F;
             }
             case Gulha.LAND -> {
                 float k = Mth.sin(Mth.clamp(time / 26.0F, 0, 1) * Mth.PI);
@@ -169,9 +183,9 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             m.free = true;
             m.lean = -0.2F;
             m.tuck = 2.3F;
-            m.sway = 0.1F;
-            m.wave = 0.07F;
-            m.swayPhase = (e.tickCount + partial) * 0.09F;
+            m.sway = 0.16F;
+            m.wave = 0.1F;
+            m.swayPhase = (e.tickCount + partial) * 0.1F;
             m.fin = 1.0F;
         } else if (e.swimmingDeep() && e.action() != Gulha.LEAP && e.action() != Gulha.LAND && e.action() != Gulha.HOLD) {
             walk = 0;
@@ -181,9 +195,9 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             m.free = true;
             m.lean = -0.2F;
             m.tuck = 2.3F;
-            m.sway = 0.13F;
-            m.wave = 0.09F;
-            m.swayPhase = (e.tickCount + partial) * 0.09F;
+            m.sway = 0.2F;
+            m.wave = 0.13F;
+            m.swayPhase = (e.tickCount + partial) * 0.11F;
             m.fin = e.action() == Gulha.NONE || e.action() == Gulha.STALK ? 1.0F : 0.3F;
         }
         mesh.pose(idlePhase, walkPhase, walk, m);
@@ -193,8 +207,18 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 mesh.mouthPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy),
                 mesh.throatPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy)});
 
+        float roll = 0;
+        if (e.action() == Gulha.FALLEN) {
+            float t = e.actionTicks + partial;
+            float fall = t < 12 ? Mth.sin(t / 12.0F * Mth.HALF_PI) : t < 44 ? 1 : 1 - Mth.sin(Mth.clamp((t - 44) / 22.0F, 0, 1) * Mth.HALF_PI);
+            roll = 82.0F * fall;
+        }
         stack.pushPose();
         stack.mulPose(Axis.YP.rotationDegrees(180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)));
+        if (roll > 0) {
+            stack.translate(0, 2.0F * Mth.sin(roll * Mth.DEG_TO_RAD), 0);
+            stack.mulPose(Axis.ZP.rotationDegrees(roll));
+        }
         stack.scale(SCALE, SCALE, SCALE);
         stack.translate(0, -mesh.minY, 0);
         Matrix4f pose = stack.last().pose();

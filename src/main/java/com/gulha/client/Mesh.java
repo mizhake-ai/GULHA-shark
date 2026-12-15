@@ -238,6 +238,9 @@ final class Mesh {
         rotate(chest, wave * 0.5F, 0, 1);
         rotate(head, -wave, 0, 1);
         if (m.fin > 0) {
+            rotate(dorsal[0], -0.75F * m.fin, 1, 0);
+            rotate(dorsal[1], -0.4F * m.fin, 1, 0);
+            rotate(dorsal[2], -0.4F * m.fin, 1, 0);
             local[dorsal[0]].scale(1.0F + 1.6F * m.fin);
             local[dorsal[1]].scale(1.0F + 0.6F * m.fin);
             local[dorsal[2]].scale(1.0F + 0.6F * m.fin);
