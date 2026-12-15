@@ -777,14 +777,21 @@ public class Gulha extends Monster {
         playSound(GulhaMod.HURT.get(), 1.0F, getVoicePitch());
     }
 
-    /** Sweep of the tail: everything around him flies and is left dizzy. */
+    /** Sweep of the tail: whatever is behind him, or right at his feet, flies and is left dizzy. */
     void tailSweep() {
         playSound(GulhaMod.SWEEP.get(), 3.0F, 1.0F);
-        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(7, 1, 7))) {
-            if (e == this || !e.canBeSeenAsEnemy()) continue;
-            Vec3 away = new Vec3(e.getX() - getX(), 0, e.getZ() - getZ()).normalize().scale(1.8);
+        float angle = yBodyRot * Mth.DEG_TO_RAD;
+        double bx = Mth.sin(angle), bz = -Mth.cos(angle);
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(11, 2, 11))) {
+            if (e == this || !e.canBeSeenAsEnemy() || e == getVehicle()) continue;
+            double dx = e.getX() - getX(), dz = e.getZ() - getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 0.01 || dist > 11 + e.getBbWidth()) continue;
+            // The tail reaches the whole half behind him; close in, all around.
+            if (dist > 5 && (dx * bx + dz * bz) / dist < 0.1) continue;
+            Vec3 away = new Vec3(dx, 0, dz).normalize().scale(2.0);
             e.hurt(damageSources().mobAttack(this), e instanceof net.minecraft.world.entity.player.Player ? 7.0F : 30.0F);
-            e.setDeltaMovement(away.x * 1.5, 0.9, away.z * 1.5);
+            e.setDeltaMovement(away.x, 0.9, away.z);
             e.hurtMarked = true;
             e.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 140, 0), this);
             e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 50, 2), this);

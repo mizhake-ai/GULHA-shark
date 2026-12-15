@@ -33,7 +33,8 @@ class HuntGoal extends Goal {
     private Map<UUID, Vec3> heard = new HashMap<>();
     private final Map<UUID, Integer> ignored = new HashMap<>();
     private LivingEntity held;
-    private int scanTime, lost, busy, cooldown, noProgress, watched, sweepWait;
+    private int scanTime, lost, busy, cooldown, noProgress, watched, sweepWait, closeMiss;
+    private float sweepYaw;
     private LivingEntity prevTarget;
     private double closest;
 
@@ -68,6 +69,12 @@ class HuntGoal extends Goal {
         return health < 0.8F || (gulha.fed == 0 && d < 45);
     }
 
+    /** Prey inside a cave far below, or high up where he cannot reach, is not worth chasing. */
+    private boolean reachable(LivingEntity e) {
+        double dy = e.getY() - gulha.getY();
+        return dy > -7 && dy < 12;
+    }
+
     private void scan() {
         Map<UUID, Vec3> now = new HashMap<>();
         LivingEntity best = null;
@@ -77,7 +84,7 @@ class HuntGoal extends Goal {
             now.put(e.getUUID(), e.position());
             // Things far above or below count as farther away.
             double score = gulha.distanceTo(e) + Math.abs(e.getY() - gulha.getY());
-            if (score < bestScore && ignored.getOrDefault(e.getUUID(), 0) < gulha.tickCount && wants(e) && senses(e)) {
+            if (score < bestScore && ignored.getOrDefault(e.getUUID(), 0) < gulha.tickCount && wants(e) && reachable(e) && senses(e)) {
                 best = e;
                 bestScore = score;
             }
@@ -183,10 +190,19 @@ class HuntGoal extends Goal {
         if (busy > 0) {
             busy--;
             gulha.driveSpeed = 0;
-            if (target != null && action != Gulha.SNIFF) face(target);
+            if (target != null && action != Gulha.SNIFF && action != Gulha.TAIL) face(target);
             if (action == Gulha.BITE && busy == 10) snap(target);
             if (action == Gulha.BREATH) gulha.miasma();
-            if (action == Gulha.TAIL && busy == 12) gulha.tailSweep();
+            if (action == Gulha.TAIL) {
+                // Winds up away from the crowd, then spins hard so the tail comes round into it.
+                int t = 24 - busy;
+                float goal = t < 9 ? sweepYaw - 40 : sweepYaw + 35;
+                float turned = Mth.approachDegrees(gulha.getYRot(), goal, t < 9 ? 14 : 22);
+                gulha.setYRot(turned);
+                gulha.yBodyRot = turned;
+                gulha.setYHeadRot(turned);
+                if (t == 13 || t == 16) gulha.tailSweep();
+            }
             // snap() may have started a new scene.
             if (busy == 0 && held == null && gulha.action() == action) {
                 if (action == Gulha.SNIFF && lost > 0) gulha.setTarget(null);
@@ -205,11 +221,19 @@ class HuntGoal extends Goal {
             gulha.playSound(GulhaMod.SNIFF.get(), 2.0F, 1.0F);
             return;
         }
-        // Gives up for a while on prey that cannot be reached.
+        // Gives up for a while on prey that cannot be reached, instead of circling it.
+        closeMiss = distance < 16 && !inReach(target, 0) ? closeMiss + 1 : 0;
+        if (!reachable(target) || closeMiss > 50) {
+            ignored.put(target.getUUID(), gulha.tickCount + 400);
+            closeMiss = 0;
+            gulha.setTarget(null);
+            gulha.driveSpeed = 0;
+            return;
+        }
         if (distance < closest - 1.0) {
             closest = distance;
             noProgress = 0;
-        } else if (++noProgress > 300) {
+        } else if (++noProgress > 120) {
             ignored.put(target.getUUID(), gulha.tickCount + 600);
             gulha.setTarget(null);
             return;
@@ -220,6 +244,7 @@ class HuntGoal extends Goal {
         if (sweepWait == 0 && distance < 9 && crowd() >= 2) {
             busy = 24;
             sweepWait = 120;
+            sweepYaw = crowdYaw() + 180;
             gulha.act(Gulha.TAIL);
         } else if (gulha.toxin > 0 && distance > 9 && distance < 19 && cooldown == 0
                 && gulha.getRandom().nextInt(50) == 0) {
@@ -258,6 +283,20 @@ class HuntGoal extends Goal {
         gulha.getLookControl().setLookAt(target, 30, 30);
         if (watched > 100 || distance < 14 || gulha.getLastHurtByMob() == target) charge();
         return true;
+    }
+
+    /** Direction (yaw) to the middle of the enemies close to his legs. */
+    private float crowdYaw() {
+        double x = 0, z = 0;
+        int n = 0;
+        for (LivingEntity e : gulha.level().getEntitiesOfClass(LivingEntity.class, gulha.getBoundingBox().inflate(9, 1, 9),
+                v -> prey(v) && (v instanceof Enemy || v == gulha.getTarget()))) {
+            x += e.getX() - gulha.getX();
+            z += e.getZ() - gulha.getZ();
+            n++;
+        }
+        if (n == 0) return gulha.getYRot();
+        return (float) (Math.toDegrees(Math.atan2(z, x)) - 90);
     }
 
     /** How many possible enemies are around his legs. */
