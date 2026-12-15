@@ -72,5 +72,11 @@
   "sounds": [
    "gulha:toxic0"
   ]
+ },
+ "sweep": {
+  "subtitle": "subtitles.gulha.sweep",
+  "sounds": [
+   "gulha:sweep0"
+  ]
  }
 }

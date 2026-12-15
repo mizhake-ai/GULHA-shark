@@ -15,8 +15,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import java.util.Map;
+import java.util.HashMap;
+import org.joml.Vector3f;
 
 public class GulhaRenderer extends EntityRenderer<Gulha> {
+    /** Mouth and throat of each GULHA, relative to its position, as last drawn. */
+    static final Map<Integer, Vector3f[]> JAWS = new HashMap<>();
     private static final ResourceLocation TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha.png");
     /** About 18 blocks long and 8.5 tall. */
     private static final float SCALE = 1.85F;
@@ -59,6 +64,20 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.lean = -m.crouch * 0.4F;
                 boolean gaping = (kind == Hold.TOSS && time > 40) || (kind == Hold.SLAM && time > 30 && time < 50);
                 m.jaw = gaping ? 0.75F : 0.22F;
+            }
+            case Gulha.TAIL -> {
+                float k = Mth.sin(Mth.clamp(time / 24.0F, 0, 1) * Mth.PI);
+                m.sway = 0.55F * k;
+                m.swayPhase = Mth.sin(Mth.clamp((time - 4) / 16.0F, 0, 1) * Mth.PI - Mth.HALF_PI) * Mth.HALF_PI;
+                m.crouch = 0.35F * k;
+                m.turn = 0.5F * k;
+            }
+            case Gulha.STALK -> {
+                // Low and watchful, tilting the head like a raptor.
+                m.crouch = 0.55F;
+                m.lean = -0.18F;
+                m.pitch = -0.1F;
+                m.turn += 0.25F * Mth.sin(time * 0.06F);
             }
             case Gulha.BREATH -> {
                 float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
@@ -107,11 +126,19 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             walk = 0;
             m.crouch = 0;
             m.lean = 0;
-            m.tuck = 0.8F;
-            m.sway = 0.22F;
-            m.swayPhase = (e.tickCount + partial) * (0.15F + 0.25F * Math.min(speed, 1));
+            // Slow, whole-body shark stroke with the legs folded back.
+            m.tuck = 1.5F;
+            m.sway = 0.13F;
+            m.wave = 0.09F;
+            m.swayPhase = (e.tickCount + partial) * 0.09F;
+            m.fin = e.action() == Gulha.NONE || e.action() == Gulha.STALK ? 1.0F : 0.3F;
         }
         mesh.pose(idlePhase, walkPhase, walk, m);
+
+        float turnBy = (180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD;
+        JAWS.put(e.getId(), new Vector3f[]{
+                mesh.mouthPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy),
+                mesh.throatPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy)});
 
         stack.pushPose();
         stack.mulPose(Axis.YP.rotationDegrees(180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)));

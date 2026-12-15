@@ -54,6 +54,8 @@ public class GulhaMod {
     public static final RegistryObject<SoundEvent> BURP = sound("burp");
     public static final RegistryObject<SoundEvent> TOXIC = sound("toxic");
 
+    public static final RegistryObject<SoundEvent> SWEEP = sound("sweep");
+
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(ID, name)));
     }

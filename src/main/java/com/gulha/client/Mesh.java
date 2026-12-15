@@ -23,8 +23,10 @@ final class Mesh {
     final float minY;
     private final int jaw, head, neck, chest, pelvis;
     private final int[] tail = new int[4];
+    private final int[] dorsal = new int[3];
     private final int[][] legs = new int[2][4];
     private final Matrix4f[] local;
+    private final Vector3f lowerTeeth, upperTeeth;
     final int[] parent, joints, triangles;
     final Matrix4f[] pre, inverseBind, global, skin;
     final float[] position, normal, uv, weights, outPosition, outNormal;
@@ -64,6 +66,9 @@ final class Mesh {
             legs[0][i] = names.get(limbs[0][i]);
             legs[1][i] = names.get(limbs[1][i]);
         }
+        dorsal[0] = names.get("Fin_Front_041");
+        dorsal[1] = names.get("Fin_Front_L_042");
+        dorsal[2] = names.get("Fin_Front_R_046");
         local = new Matrix4f[bones];
         parent = new int[bones];
         pre = new Matrix4f[bones];
@@ -78,6 +83,8 @@ final class Mesh {
             skin[i] = new Matrix4f();
             local[i] = new Matrix4f();
         }
+        lowerTeeth = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
+        upperTeeth = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
         vertices = in.readInt();
         position = new float[vertices * 3];
         normal = new float[vertices * 3];
@@ -126,7 +133,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave;
     }
 
     private void forward() {
@@ -177,6 +184,16 @@ final class Mesh {
         }
     }
 
+    /** Point between both rows of teeth, in model units, after posing. */
+    Vector3f mouthPoint() {
+        Vector3f low = skin[jaw].transformPosition(new Vector3f(lowerTeeth));
+        return skin[head].transformPosition(new Vector3f(upperTeeth)).add(low).mul(0.5F);
+    }
+
+    Vector3f throatPoint() {
+        return global[neck].getTranslation(new Vector3f()).lerp(mouthPoint(), 0.35F);
+    }
+
     private boolean isLeg(int b) {
         for (int[] leg : legs) {
             for (int bone : leg) {
@@ -211,6 +228,19 @@ final class Mesh {
         rotate(head, m.turn * 0.6F, 0, 1);
         rotate(jaw, -m.jaw, 1, 0);
         for (int i = 0; i < 4; i++) rotate(tail[i], m.sway * (float) Math.sin(m.swayPhase - i * 0.8F), 0, 1);
+        // Body wave against the tail, and a taller back fin while he cruises.
+        float wave = m.wave * (float) Math.sin(m.swayPhase + 1.2F);
+        rotate(chest, wave * 0.5F, 0, 1);
+        rotate(head, -wave, 0, 1);
+        if (m.fin > 0) {
+            local[dorsal[0]].scale(1.0F + 0.9F * m.fin);
+            local[dorsal[1]].scale(1.0F + 0.35F * m.fin);
+            local[dorsal[2]].scale(1.0F + 0.35F * m.fin);
+            forward();
+        }
+        if (m.tuck > 0) {
+            for (int[] leg : legs) rotate(leg[1], m.tuck * 0.6F, 1, 0);
+        }
         for (int b = 0; b < bones; b++) global[b].mul(inverseBind[b], skin[b]);
         for (int v = 0; v < vertices; v++) {
             float x = position[v * 3], y = position[v * 3 + 1], z = position[v * 3 + 2];
