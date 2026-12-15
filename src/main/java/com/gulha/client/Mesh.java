@@ -126,7 +126,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck;
     }
 
     private void forward() {
@@ -177,21 +177,33 @@ final class Mesh {
         }
     }
 
+    private boolean isLeg(int b) {
+        for (int[] leg : legs) {
+            for (int bone : leg) {
+                if (bone == b) return true;
+            }
+        }
+        return false;
+    }
+
     void pose(float idlePhase, float walkPhase, float walkAmount, Motion m) {
         float[] t = new float[3], s = new float[3], t2 = new float[3], s2 = new float[3];
         Quaternionf q = new Quaternionf(), q2 = new Quaternionf();
         for (int b = 0; b < bones; b++) {
             sample(IDLE, idlePhase, b, t, q, s);
             sample(WALK, walkPhase, b, t2, q2, s2);
+            float amount = walkAmount * (isLeg(b) ? 1.0F + 0.35F * m.run : 1.0F);
             for (int k = 0; k < 3; k++) {
                 t[k] += (t2[k] - t[k]) * walkAmount;
                 s[k] += (s2[k] - s[k]) * walkAmount;
             }
-            q.nlerp(q2, walkAmount);
+            q.nlerp(q2, amount);
             local[b].set(pre[b]).translate(t[0], t[1], t[2]).rotate(q).scale(s[0], s[1], s[2]);
         }
         forward();
         crouch(m.crouch, m.lean);
+        rotate(legs[0][0], -m.tuck, 1, 0);
+        rotate(legs[1][0], -m.tuck, 1, 0);
         rotate(chest, m.pitch * 0.25F, 1, 0);
         rotate(neck, m.pitch * 0.35F, 1, 0);
         rotate(head, m.pitch * 0.4F, 1, 0);

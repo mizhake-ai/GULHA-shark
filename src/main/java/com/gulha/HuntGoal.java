@@ -39,8 +39,8 @@ class HuntGoal extends Goal {
         if (d < 12) return true;
         Vec3 before = heard.get(e.getUUID());
         boolean sneaking = e instanceof Player && e.isCrouching();
-        if (before != null && !sneaking && before.distanceToSqr(e.position()) > 1.0) return true;
-        return d < 32 && !sneaking && gulha.hasLineOfSight(e);
+        if (before != null && !sneaking && before.distanceToSqr(e.position()) > 0.04) return true;
+        return d < 64 && !sneaking && gulha.hasLineOfSight(e);
     }
 
     private void scan() {
@@ -94,6 +94,7 @@ class HuntGoal extends Goal {
     public void stop() {
         gulha.setTarget(null);
         gulha.act(Gulha.NONE);
+        gulha.resetAim();
         gulha.getNavigation().stop();
     }
 
@@ -132,10 +133,10 @@ class HuntGoal extends Goal {
             return;
         }
         gulha.getLookControl().setLookAt(target, 30, 30);
+        gulha.aimAt(target);
         if (inReach(target, 0)) {
             gulha.getNavigation().stop();
             if (face(target) && cooldown == 0) {
-                gulha.aimAt(target);
                 busy = 20;
                 cooldown = 35;
                 gulha.act(Gulha.BITE);

@@ -41,9 +41,15 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         m.sway = 0.05F + 0.04F * walk;
         m.swayPhase = Mth.lerp(walk, (e.tickCount + partial) * 0.07F, walkPhase * Mth.TWO_PI);
         // Running: body low and leaning forward.
-        m.lean = -0.1F * run;
-        m.crouch = 0.12F * run;
-        m.pitch = -0.1F * run;
+        m.run = run;
+        m.lean = -0.22F * run;
+        float bounce = Math.abs(Mth.sin(walkPhase * Mth.TWO_PI));
+        m.crouch = (0.1F + 0.18F * bounce) * run;
+        // Head low and forward while charging, and following the height of the prey.
+        float aim = e.aim();
+        float low = Math.max(-aim, 0), high = Math.max(aim, 0);
+        m.pitch = -0.2F * run + 0.3F * aim;
+        m.jaw = run * (0.2F + 0.15F * bounce);
         switch (e.action()) {
             case Gulha.SCREECH -> {
                 float k = Mth.sin(Mth.clamp(time / 30.0F, 0, 1) * Mth.PI);
@@ -59,15 +65,15 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             case Gulha.BITE -> {
                 // Head and hips go down to the prey, the jaws snap on tick 10.
                 float down = Mth.clamp(time / 9.0F, 0, 1) * Mth.clamp((20 - time) / 8.0F, 0, 1);
-                float drop = e.drop() * down;
+                float drop = low * down;
                 m.jaw = time < 10 ? 0.6F * Mth.sin(time / 10.0F * Mth.HALF_PI) : 0;
                 m.crouch = 0.65F * drop;
-                m.lean = -0.3F * drop;
-                m.pitch = -0.4F * drop + (time < 6 ? 0.2F * Mth.sin(time / 6.0F * Mth.PI) : 0);
+                m.lean = -0.3F * drop + 0.15F * high * down;
+                m.pitch = -0.4F * drop + 0.55F * high * down + (time < 6 ? 0.2F * Mth.sin(time / 6.0F * Mth.PI) : 0);
             }
             case Gulha.EAT -> {
                 float k = Mth.clamp((40 - time) / 8.0F, 0, 1);
-                float down = e.drop() * Mth.clamp(1 - time / 14.0F, 0, 1);
+                float down = low * Mth.clamp(1 - time / 14.0F, 0, 1);
                 m.crouch = 0.4F * down;
                 m.lean = -0.2F * down;
                 m.jaw = 0.25F * Math.abs(Mth.sin(time * 0.6F)) * k;
@@ -76,6 +82,14 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             }
             default -> m.turn = -Mth.clamp(Mth.wrapDegrees(Mth.rotLerp(partial, e.yHeadRotO, e.yHeadRot)
                     - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD, -0.5F, 0.5F);
+        }
+        if (e.swimmingDeep()) {
+            walk = 0;
+            m.crouch = 0;
+            m.lean = 0;
+            m.tuck = 0.8F;
+            m.sway = 0.22F;
+            m.swayPhase = (e.tickCount + partial) * (0.15F + 0.25F * Math.min(speed, 1));
         }
         mesh.pose(idlePhase, walkPhase, walk, m);
 
