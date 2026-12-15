@@ -2,6 +2,8 @@ package com.gulha;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityMountEvent;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
@@ -48,6 +50,10 @@ public class GulhaMod {
     public static final RegistryObject<SoundEvent> BITE = sound("bite");
     public static final RegistryObject<SoundEvent> SWALLOW = sound("swallow");
 
+    public static final RegistryObject<SoundEvent> DIGEST = sound("digest");
+    public static final RegistryObject<SoundEvent> BURP = sound("burp");
+    public static final RegistryObject<SoundEvent> TOXIC = sound("toxic");
+
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(ID, name)));
     }
@@ -62,10 +68,20 @@ public class GulhaMod {
         }
     }
 
+    /** Nobody sneaks out of his jaws. */
+    private static void onDismount(EntityMountEvent e) {
+        if (e.isDismounting() && !e.getLevel().isClientSide() && e.getEntityBeingMounted() instanceof Gulha g
+                && g.isAlive() && !g.isRemoved() && g.action() == Gulha.HOLD
+                && e.getEntityMounting() instanceof Player p && p.isAlive() && p.isShiftKeyDown()) {
+            e.setCanceled(true);
+        }
+    }
+
     public GulhaMod() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTITIES.register(bus);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onJoin);
+        MinecraftForge.EVENT_BUS.addListener(GulhaMod::onDismount);
         ITEMS.register(bus);
         SOUNDS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(GULHA.get(), Gulha.attributes().build()));

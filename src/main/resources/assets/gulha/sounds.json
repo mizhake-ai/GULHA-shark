@@ -54,5 +54,23 @@
   "sounds": [
    "gulha:swallow0"
   ]
+ },
+ "digest": {
+  "subtitle": "subtitles.gulha.digest",
+  "sounds": [
+   "gulha:digest0"
+  ]
+ },
+ "burp": {
+  "subtitle": "subtitles.gulha.burp",
+  "sounds": [
+   "gulha:burp0"
+  ]
+ },
+ "toxic": {
+  "subtitle": "subtitles.gulha.toxic",
+  "sounds": [
+   "gulha:toxic0"
+  ]
  }
 }

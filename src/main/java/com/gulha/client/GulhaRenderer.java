@@ -2,6 +2,7 @@ package com.gulha.client;
 
 import com.gulha.Gulha;
 import com.gulha.GulhaMod;
+import com.gulha.Hold;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -20,8 +21,6 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     /** About 18 blocks long and 8.5 tall. */
     private static final float SCALE = 1.85F;
     private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
-    /** Walk distance per animation cycle. Raise it if the feet move too fast. */
-    private static final float STRIDE = 33.6F; // measured: 8.4 blocks per cycle
 
     public GulhaRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -33,7 +32,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         Mesh mesh = Mesh.get();
         float walk = Mth.clamp(e.walkAnimation.speed(partial) * 2.5F, 0, 1);
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
-        float walkPhase = e.walkAnimation.position(partial) / STRIDE;
+        float walkPhase = Mth.lerp(partial, e.gaitO, e.gait);
         float time = e.actionTicks + partial;
         float speed = e.walkAnimation.speed(partial);
         float run = Mth.clamp((speed - 0.45F) * 2.0F, 0, 1);
@@ -51,8 +50,29 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         m.pitch = -0.2F * run + 0.3F * aim;
         m.jaw = run * (0.2F + 0.15F * bounce);
         switch (e.action()) {
+            case Gulha.HOLD -> {
+                int kind = e.kind();
+                double[] p = Hold.mouth(kind, time);
+                m.turn = (float) p[2] * 0.22F;
+                m.pitch = (float) (p[1] - 6) * 0.1F;
+                m.crouch = (float) Math.max(0, 5 - p[1]) * 0.13F;
+                m.lean = -m.crouch * 0.4F;
+                boolean gaping = (kind == Hold.TOSS && time > 40) || (kind == Hold.SLAM && time > 30 && time < 50);
+                m.jaw = gaping ? 0.75F : 0.22F;
+            }
+            case Gulha.BREATH -> {
+                float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
+                m.jaw = 0.7F * Mth.clamp(k * 2, 0, 1);
+                m.pitch = 0.1F * k;
+                m.turn = 0.25F * Mth.sin(time * 0.15F) * k;
+                m.crouch = 0.2F * k;
+            }
             case Gulha.SCREECH -> {
-                float k = Mth.sin(Mth.clamp(time / 30.0F, 0, 1) * Mth.PI);
+                // Gathers himself like a hunting cat before the charge.
+                float low0 = Mth.sin(Mth.clamp(time / 18.0F, 0, 1) * Mth.PI);
+                m.crouch = 0.6F * low0;
+                m.lean = -0.2F * low0;
+                float k = Mth.sin(Mth.clamp((time - 6) / 12.0F, 0, 1) * Mth.PI);
                 m.jaw = 0.55F * k;
                 m.pitch = 0.35F * k;
                 m.turn = 0.2F * Mth.sin(time * 0.25F) * k;

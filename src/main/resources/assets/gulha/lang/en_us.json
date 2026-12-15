@@ -1,6 +1,7 @@
 {
  "entity.gulha.gulha": "GULHA",
  "item.gulha.gulha_spawn_egg": "GULHA Spawn Egg",
+ "bossbar.gulha.breath": "Toxic breath",
  "subtitles.gulha.breath": "GULHA breathes",
  "subtitles.gulha.growl": "GULHA growls",
  "subtitles.gulha.step": "Heavy footsteps",
@@ -9,5 +10,8 @@
  "subtitles.gulha.screech": "GULHA screeches",
  "subtitles.gulha.sniff": "GULHA sniffs",
  "subtitles.gulha.bite": "Jaws snap",
- "subtitles.gulha.swallow": "GULHA swallows"
+ "subtitles.gulha.swallow": "GULHA swallows",
+ "subtitles.gulha.digest": "GULHA digests",
+ "subtitles.gulha.burp": "GULHA burps",
+ "subtitles.gulha.toxic": "Toxic breath"
 }

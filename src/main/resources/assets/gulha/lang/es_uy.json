@@ -1,6 +1,7 @@
 {
  "entity.gulha.gulha": "GULHA",
  "item.gulha.gulha_spawn_egg": "Huevo generador de GULHA",
+ "bossbar.gulha.breath": "Aliento tóxico",
  "subtitles.gulha.breath": "GULHA respira",
  "subtitles.gulha.growl": "GULHA gruñe",
  "subtitles.gulha.step": "Pisadas pesadas",
@@ -9,5 +10,8 @@
  "subtitles.gulha.screech": "GULHA chilla",
  "subtitles.gulha.sniff": "GULHA olfatea",
  "subtitles.gulha.bite": "Mandíbulas que se cierran",
- "subtitles.gulha.swallow": "GULHA traga"
+ "subtitles.gulha.swallow": "GULHA traga",
+ "subtitles.gulha.digest": "GULHA hace la digestión",
+ "subtitles.gulha.burp": "GULHA eructa",
+ "subtitles.gulha.toxic": "Aliento tóxico"
 }
