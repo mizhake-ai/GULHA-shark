@@ -28,7 +28,7 @@ public class HeldPrey {
                     || prey instanceof net.minecraft.world.entity.monster.Zombie
                     || prey instanceof net.minecraft.world.entity.monster.AbstractSkeleton
                     || prey instanceof net.minecraft.world.entity.npc.AbstractVillager
-                    || prey instanceof net.minecraft.world.entity.monster.Illager;
+                    || prey instanceof net.minecraft.world.entity.monster.AbstractIllager;
             event.getPoseStack().translate(0, humanoid ? 0.3F : prey.getBbWidth() * 0.5F, 0);
             event.getPoseStack().mulPose(humanoid ? Axis.XP.rotationDegrees(-90.0F) : Axis.ZP.rotationDegrees(90.0F));
             return;
