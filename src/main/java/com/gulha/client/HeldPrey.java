@@ -24,8 +24,13 @@ public class HeldPrey {
         LivingEntity prey = event.getEntity();
         MobEffectInstance stun = prey.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
         if (prey.getVehicle() == null && stun != null && stun.getAmplifier() >= 6) {
-            event.getPoseStack().translate(0, prey.getBbWidth() * 0.5F, 0);
-            event.getPoseStack().mulPose(Axis.ZP.rotationDegrees(90.0F));
+            boolean humanoid = prey instanceof net.minecraft.world.entity.player.Player
+                    || prey instanceof net.minecraft.world.entity.monster.Zombie
+                    || prey instanceof net.minecraft.world.entity.monster.AbstractSkeleton
+                    || prey instanceof net.minecraft.world.entity.npc.AbstractVillager
+                    || prey instanceof net.minecraft.world.entity.monster.Illager;
+            event.getPoseStack().translate(0, humanoid ? 0.3F : prey.getBbWidth() * 0.5F, 0);
+            event.getPoseStack().mulPose(humanoid ? Axis.XP.rotationDegrees(-90.0F) : Axis.ZP.rotationDegrees(90.0F));
             return;
         }
         if (!(prey.getVehicle() instanceof Gulha g) || g.action() != Gulha.HOLD) return;

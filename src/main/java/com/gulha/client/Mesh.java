@@ -133,7 +133,8 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist;
+        boolean free, whip;
     }
 
     private void forward() {
@@ -218,7 +219,9 @@ final class Mesh {
             local[b].set(pre[b]).translate(t[0], t[1], t[2]).rotate(q).scale(s[0], s[1], s[2]);
         }
         forward();
-        crouch(m.crouch, m.lean);
+        if (m.free) rotate(pelvis, m.lean, 1, 0);
+        else crouch(m.crouch, m.lean);
+        rotate(chest, m.twist, 0, 1);
         rotate(legs[0][0], -m.tuck, 1, 0);
         rotate(legs[1][0], -m.tuck, 1, 0);
         rotate(chest, m.pitch * 0.25F, 1, 0);
@@ -227,19 +230,21 @@ final class Mesh {
         rotate(neck, m.turn * 0.4F, 0, 1);
         rotate(head, m.turn * 0.6F, 0, 1);
         rotate(jaw, -m.jaw, 1, 0);
-        for (int i = 0; i < 4; i++) rotate(tail[i], m.sway * (float) Math.sin(m.swayPhase - i * 0.8F), 0, 1);
+        for (int i = 0; i < 4; i++) {
+            rotate(tail[i], m.whip ? m.sway * (0.5F + 0.1F * i) : m.sway * (float) Math.sin(m.swayPhase - i * 0.8F), 0, 1);
+        }
         // Body wave against the tail, and a taller back fin while he cruises.
         float wave = m.wave * (float) Math.sin(m.swayPhase + 1.2F);
         rotate(chest, wave * 0.5F, 0, 1);
         rotate(head, -wave, 0, 1);
         if (m.fin > 0) {
-            local[dorsal[0]].scale(1.0F + 0.9F * m.fin);
-            local[dorsal[1]].scale(1.0F + 0.35F * m.fin);
-            local[dorsal[2]].scale(1.0F + 0.35F * m.fin);
+            local[dorsal[0]].scale(1.0F + 1.6F * m.fin);
+            local[dorsal[1]].scale(1.0F + 0.6F * m.fin);
+            local[dorsal[2]].scale(1.0F + 0.6F * m.fin);
             forward();
         }
         if (m.tuck > 0) {
-            for (int[] leg : legs) rotate(leg[1], m.tuck * 0.6F, 1, 0);
+            for (int[] leg : legs) rotate(leg[1], m.tuck * 0.9F, 1, 0);
         }
         for (int b = 0; b < bones; b++) global[b].mul(inverseBind[b], skin[b]);
         for (int v = 0; v < vertices; v++) {

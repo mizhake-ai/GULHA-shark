@@ -57,7 +57,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         // Head low and forward while charging, and following the height of the prey.
         float aim = e.aim();
         float low = Math.max(-aim, 0), high = Math.max(aim, 0);
-        m.pitch = -0.2F * run + 0.3F * aim;
+        m.pitch = -0.2F * run + 0.45F * aim;
         m.jaw = run * (0.2F + 0.15F * bounce);
         switch (e.action()) {
             case Gulha.HOLD -> {
@@ -74,11 +74,16 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.jaw = gaping ? 0.75F : 0.22F;
             }
             case Gulha.TAIL -> {
-                float k = Mth.sin(Mth.clamp(time / 24.0F, 0, 1) * Mth.PI);
-                m.sway = 0.55F * k;
-                m.swayPhase = Mth.sin(Mth.clamp((time - 4) / 16.0F, 0, 1) * Mth.PI - Mth.HALF_PI) * Mth.HALF_PI;
-                m.crouch = 0.35F * k;
-                m.turn = 0.5F * k;
+                // Pulls the tail back, then lashes it round in a violent whip.
+                float swing;
+                if (time < 10) swing = -0.9F * Mth.sin(time / 10.0F * Mth.HALF_PI);
+                else if (time < 15) swing = Mth.lerp((time - 10) / 5.0F, -0.9F, 1.3F);
+                else swing = 1.3F * Mth.clamp((26 - time) / 11.0F, 0, 1);
+                m.whip = true;
+                m.sway = swing;
+                m.twist = -swing * 0.45F;
+                m.turn = -swing * 0.5F;
+                m.crouch = 0.3F * Mth.sin(Mth.clamp(time / 26.0F, 0, 1) * Mth.PI);
             }
             case Gulha.STALK -> {
                 // Low and watchful, tilting the head like a raptor.
@@ -88,17 +93,31 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.turn += 0.25F * Mth.sin(time * 0.06F);
             }
             case Gulha.LEAP -> {
-                m.jaw = 0.85F;
-                m.pitch = 0.25F;
-                m.tuck = 0.5F;
-                m.crouch = 0;
+                // Looks up with the jaws open, snaps them shut at the top, then falls head first.
+                if (time < 13) {
+                    m.jaw = 0.95F;
+                    m.pitch = 0.5F;
+                    m.lean = 0.7F * Mth.clamp(time / 8.0F, 0, 1);
+                    m.tuck = 0.4F;
+                } else if (time < 22) {
+                    float k = (time - 13) / 9.0F;
+                    m.jaw = 0.95F * (1 - k * k);
+                    m.pitch = 0.5F - 0.7F * k;
+                    m.lean = 0.7F - 1.0F * k;
+                } else {
+                    m.jaw = 0;
+                    m.pitch = -0.4F;
+                    m.lean = -0.3F;
+                    m.crouch = 0.25F;
+                }
+                m.free = time < 22;
             }
             case Gulha.LAND -> {
                 float k = Mth.sin(Mth.clamp(time / 26.0F, 0, 1) * Mth.PI);
-                m.crouch = 0.8F * k;
-                m.lean = -0.2F * k;
-                m.pitch = -0.15F * k;
-                m.jaw = 0.3F * k;
+                m.crouch = 1.1F * k;
+                m.lean = -0.35F * k;
+                m.pitch = -0.55F * k;
+                m.jaw = 0.2F * k;
             }
             case Gulha.BREATH -> {
                 float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
@@ -147,16 +166,21 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             walk = 0;
             m.crouch = 0;
             m.lean = 0;
+            m.free = true;
+            m.lean = -0.2F;
+            m.tuck = 2.3F;
             m.sway = 0.1F;
             m.wave = 0.07F;
             m.swayPhase = (e.tickCount + partial) * 0.09F;
             m.fin = 1.0F;
-        } else if (e.swimmingDeep()) {
+        } else if (e.swimmingDeep() && e.action() != Gulha.LEAP && e.action() != Gulha.LAND && e.action() != Gulha.HOLD) {
             walk = 0;
             m.crouch = 0;
             m.lean = 0;
             // Slow, whole-body shark stroke with the legs folded back.
-            m.tuck = 1.5F;
+            m.free = true;
+            m.lean = -0.2F;
+            m.tuck = 2.3F;
             m.sway = 0.13F;
             m.wave = 0.09F;
             m.swayPhase = (e.tickCount + partial) * 0.09F;

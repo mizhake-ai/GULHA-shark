@@ -2,6 +2,8 @@ package com.gulha;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.DustParticleOptions;
+import org.joml.Vector3f;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -61,6 +63,8 @@ public class Gulha extends Monster {
     private int wanderTime, stuckTime, detourTime, detourSide = 1;
     private int ramCooldown, burrowTimer, ambushTimer;
     private boolean leaping;
+    private int weaveTime, lookTime;
+    private float weaveDir = 1, headYaw;
     private double leapVy, leapX, leapZ;
     private final Map<BlockPos, Integer> damaged = new HashMap<>();
 
@@ -153,6 +157,7 @@ public class Gulha extends Monster {
         breathBar.setProgress(toxin / 5.0F);
         breathBar.setVisible(toxin > 0);
         if (burpIn > 0 && --burpIn == 0) burp();
+        if (!zones.isEmpty()) zoneTick();
         int act = action();
         if (act == LAND && actionTicks >= 26) act(NONE);
         if ((act == SCREECH || act == SNIFF) && getTarget() == null && actionTicks >= 60) act(NONE);
@@ -169,7 +174,7 @@ public class Gulha extends Monster {
     }
 
     private void footstep() {
-        playSound(GulhaMod.STEP.get(), 2.5F, 0.9F + random.nextFloat() * 0.2F);
+        playSound(GulhaMod.STEP.get(), 2.0F, 0.9F + random.nextFloat() * 0.2F);
         ServerLevel server = (ServerLevel) level();
         BlockState ground = server.getBlockState(getOnPos());
         if (!ground.isAir()) {
@@ -238,22 +243,22 @@ public class Gulha extends Monster {
         } else if (roll < 18) {
             // Marks his territory.
             act(SCREECH);
-            playSound(GulhaMod.ROAR.get(), 6.0F, 0.9F);
+            playSound(GulhaMod.ROAR.get(), 3.5F, 0.9F);
             driveSpeed = 0;
         } else if (roll < 32) {
             act(SNIFF);
-            playSound(GulhaMod.SNIFF.get(), 4.0F, 1.0F);
+            playSound(GulhaMod.SNIFF.get(), 2.0F, 1.0F);
             driveSpeed = 0;
-        } else if (roll < 62 && (canBurrow() || swimmingDeep())) {
+        } else if (roll < 66 && (canBurrow() || swimmingDeep())) {
             burrowTimer = 500 + random.nextInt(700);
             if (!swimmingDeep()) dive();
             wanderTime = 40;
-        } else if (roll < 74) {
+        } else if (roll < 76) {
             // Moves on to another part of his territory.
             driveYaw = getYRot() + random.nextInt(181) - 90;
             driveSpeed = 0.14;
             wanderTime = 220;
-        } else if (roll < 84) {
+        } else if (roll < 86) {
             driveSpeed = 0;
         } else {
             driveSpeed = 0.09;
@@ -266,7 +271,7 @@ public class Gulha extends Monster {
         entityData.set(BURROW, true);
         noPhysics = true;
         setNoGravity(true);
-        playSound(GulhaMod.DIG.get(), 5.0F, 0.9F);
+        playSound(GulhaMod.DIG.get(), 2.0F, 0.9F);
         ambushTimer = 0;
     }
 
@@ -295,7 +300,7 @@ public class Gulha extends Monster {
         noPhysics = true;
         setNoGravity(true);
         act(LEAP);
-        playSound(water ? GulhaMod.EMERGE_WATER.get() : GulhaMod.EMERGE.get(), 8.0F, 1.0F);
+        playSound(water ? GulhaMod.EMERGE_WATER.get() : GulhaMod.EMERGE.get(), 4.0F, 1.0F);
         burst(attack ? 160 : 90);
     }
 
@@ -336,7 +341,7 @@ public class Gulha extends Monster {
                         tx + ox * 2, target.getY() + 0.2, tz + oz * 2, amount, 0.5, 0.1, 0.5, 0.3);
             }
         }
-        if (ambushTimer % 20 == 0) playSound(GulhaMod.DIG.get(), 4.0F, 0.8F);
+        if (ambushTimer % 20 == 0) playSound(GulhaMod.DIG.get(), 2.0F, 0.8F);
         if (ambushTimer <= 0 && flat < 12) {
             ambushTimer = 0;
             surface(true);
@@ -354,11 +359,14 @@ public class Gulha extends Monster {
     private void burrowTravel() {
         LivingEntity target = getTarget();
         noPhysics = true;
-        double speed = 0.12;
-        float wanted = driveYaw;
-        if (target != null) {
+        double speed = 0.22;
+        float wanted = getYRot();
+        if (target == null) {
+            weave();
+            wanted = getYRot();
+        } else {
             wanted = (float) (Math.toDegrees(Math.atan2(target.getZ() - getZ(), target.getX() - getX())) - 90);
-            speed = 0.3;
+            speed = 0.5;
             if (ambushStep(target, false)) return;
             if (ambushTimer > 0) speed = 0.05;
         }
@@ -367,7 +375,7 @@ public class Gulha extends Monster {
         yBodyRot = yaw;
         setYHeadRot(yaw);
         float angle = yaw * Mth.DEG_TO_RAD;
-        double vy = Mth.clamp((groundTop() - 6.8 - getY()) * 0.15, -0.5, 0.5);
+        double vy = Mth.clamp((groundTop() - 8.8 - getY()) * 0.15, -0.5, 0.5);
         Vec3 step = new Vec3(-Mth.sin(angle) * speed, vy, Mth.cos(angle) * speed);
         move(MoverType.SELF, step);
         setDeltaMovement(Vec3.ZERO);
@@ -389,14 +397,14 @@ public class Gulha extends Monster {
             }
             server.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, getX() + fx * 1.5, top + 0.8, getZ() + fz * 1.5, 1, 0.3, 0.1, 0.3, 0.01);
         }
-        if (tickCount % 40 == 0) playSound(GulhaMod.DIG.get(), 3.0F, 0.9F);
+        if (tickCount % 40 == 0) playSound(GulhaMod.DIG.get(), 2.0F, 0.9F);
     }
 
     /** The jump out of the ground, and the fall. */
     private void leapTravel() {
         LivingEntity target = getTarget();
         double top = groundTop();
-        noPhysics = getY() < top - 0.2;
+        noPhysics = leapVy > 0 && getY() < top - 0.2;
         if (target != null && leapVy < 0.3) {
             leapX += Mth.clamp((target.getX() - getX()) * 0.004, -0.02, 0.02);
             leapZ += Mth.clamp((target.getZ() - getZ()) * 0.004, -0.02, 0.02);
@@ -404,7 +412,7 @@ public class Gulha extends Monster {
         leapVy = (leapVy - 0.08) * 0.98;
         move(MoverType.SELF, new Vec3(leapX, leapVy, leapZ));
         setDeltaMovement(leapX, leapVy, leapZ);
-        if (leapVy < 0 && !noPhysics && (onGround() || swimmingDeep() && getY() <= top - 7)) land();
+        if (leapVy < 0 && !noPhysics && (onGround() || swimmingDeep() && getY() <= top - 5)) land();
         if (tickCount % 20 == 0 && swimmingDeep()) burst(20);
     }
 
@@ -414,7 +422,7 @@ public class Gulha extends Monster {
         setNoGravity(false);
         setDeltaMovement(Vec3.ZERO);
         if (action() != HOLD) act(LAND);
-        playSound(GulhaMod.STEP.get(), 8.0F, 0.5F);
+        playSound(GulhaMod.STEP.get(), 2.0F, 0.5F);
         burst(60);
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(7, 1, 7))) {
             if (e == this || !e.canBeSeenAsEnemy() || e == getVehicle()) continue;
@@ -426,6 +434,31 @@ public class Gulha extends Monster {
     }
 
     @Override public boolean isInWall() { return false; }
+
+    private void weave() {
+        if (--weaveTime <= 0) {
+            weaveTime = 120 + random.nextInt(140);
+            weaveDir = random.nextBoolean() ? 1 : -1;
+        }
+        setYRot(getYRot() + weaveDir * 1.1F);
+        yBodyRot = getYRot();
+    }
+
+    /** Standing still he only moves his head: looks around, sniffs, raises and lowers it. */
+    private void glance() {
+        boolean idle = getTarget() == null && action() == NONE && driveSpeed == 0 && !swimmingDeep();
+        if (idle && --lookTime <= 0) {
+            lookTime = 40 + random.nextInt(90);
+            headYaw = random.nextInt(101) - 50;
+            entityData.set(AIM, random.nextFloat() * 1.1F - 0.5F);
+        }
+        if (!idle) {
+            headYaw = 0;
+            return;
+        }
+        float step = Mth.approachDegrees(Mth.wrapDegrees(getYHeadRot() - getYRot()), headYaw, 3.0F);
+        setYHeadRot(getYRot() + step);
+    }
 
     /** He steers himself: heavy turns, straight charges, no path finding. */
     @Override
@@ -444,6 +477,13 @@ public class Gulha extends Monster {
             return;
         }
         if (getTarget() == null && (action() == NONE || action() == SCREECH || action() == SNIFF)) wander();
+        if (getTarget() == null && action() == NONE && swimmingDeep()) {
+            // Cruises in wide arcs, crossing and circling as a shark does.
+            weave();
+            driveSpeed = 0.22;
+            driveYaw = getYRot();
+        }
+        glance();
         boolean water = swimmingDeep();
         boolean busy = action() != NONE && action() != STALK;
         double speed = busy ? 0 : driveSpeed;
@@ -468,7 +508,7 @@ public class Gulha extends Monster {
         double vy;
         if (water) {
             double surface = waterSurface();
-            double depth = surface - 7.4;
+            double depth = surface - 7.8;
             LivingEntity target = getTarget();
             if (target != null && target.isInWater()) depth = Math.min(depth, target.getY() - 5.0);
             if (target != null && ambushStep(target, true)) return;
@@ -487,7 +527,7 @@ public class Gulha extends Monster {
         setDeltaMovement(step);
         calculateEntityAnimation(false);
         double gone = (getX() - xo) * (getX() - xo) + (getZ() - zo) * (getZ() - zo);
-        stuckTime = speed > 0 && !pivot && gone < 0.001 ? stuckTime + 1 : 0;
+        stuckTime = speed > 0 && !pivot && horizontalCollision && gone < 0.0002 ? stuckTime + 1 : 0;
         // Stuck in a hole or against a ledge: a big leap, then try another way round.
         if (stuckTime == 15 && onGround()) {
             setDeltaMovement(-Mth.sin(angle) * 0.5, 1.15, Mth.cos(angle) * 0.5);
@@ -557,7 +597,7 @@ public class Gulha extends Monster {
         }
         if (rammed) {
             ramCooldown = 30;
-            playSound(GulhaMod.STEP.get(), 5.0F, 0.6F);
+            playSound(GulhaMod.STEP.get(), 2.0F, 0.6F);
         }
         if (damaged.size() > 400) damaged.clear();
     }
@@ -613,14 +653,47 @@ public class Gulha extends Monster {
 
     void digest() {
         toxin = Math.min(5, toxin + 1);
-        playSound(GulhaMod.DIGEST.get(), 3.0F, 1.0F);
+        playSound(GulhaMod.DIGEST.get(), 2.0F, 1.0F);
         burpIn = 60;
     }
 
     private void burp() {
-        playSound(GulhaMod.BURP.get(), 4.0F, 1.0F);
+        playSound(GulhaMod.BURP.get(), 2.5F, 1.0F);
         Vec3 at = mouth(7, 6, 0);
         ((ServerLevel) level()).sendParticles(ParticleTypes.SNEEZE, at.x, at.y, at.z, 80, 1.0, 0.7, 1.0, 0.05);
+    }
+
+    private final java.util.List<double[]> zones = new java.util.ArrayList<>();
+    private static final DustParticleOptions GREEN = new DustParticleOptions(new Vector3f(0.2F, 0.85F, 0.1F), 3.5F);
+
+    private void addZone(double x, double z) {
+        double top = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(x), Mth.floor(z));
+        if (zones.size() > 14) zones.remove(0);
+        zones.add(new double[]{x, top, z, 500});
+    }
+
+    /** Poisoned ground: it kills mobs slowly and only sickens players. */
+    private void zoneTick() {
+        ServerLevel server = (ServerLevel) level();
+        for (java.util.Iterator<double[]> it = zones.iterator(); it.hasNext(); ) {
+            double[] z = it.next();
+            if (--z[3] <= 0) {
+                it.remove();
+                continue;
+            }
+            if (tickCount % 2 == 0) server.sendParticles(GREEN, z[0], z[1] + 0.4, z[2], 10, 3.2, 0.25, 3.2, 0.0);
+            if (tickCount % 10 != 0) continue;
+            for (LivingEntity e : server.getEntitiesOfClass(LivingEntity.class,
+                    new AABB(z[0] - 4.5, z[1] - 2, z[2] - 4.5, z[0] + 4.5, z[1] + 3, z[2] + 4.5))) {
+                if (e == this) continue;
+                if (e instanceof net.minecraft.world.entity.player.Player) {
+                    e.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 0), this);
+                } else {
+                    e.hurt(damageSources().magic(), 3.0F);
+                    e.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 1), this);
+                }
+            }
+        }
     }
 
     /** One tick of the toxic miasma, in a cone in front of him. */
@@ -631,8 +704,12 @@ public class Gulha extends Monster {
         for (int i = 0; i < 12; i++) {
             double far = 7 + random.nextDouble() * Math.min(14, actionTicks * 0.6);
             double wide = (random.nextDouble() - 0.5) * far * 0.5;
-            server.sendParticles(ParticleTypes.SNEEZE, getX() + fx * far - fz * wide,
-                    getY() + 6 - (far - 7) * 0.35, getZ() + fz * far + fx * wide, 2, 0.4, 0.4, 0.4, 0.01);
+            server.sendParticles(GREEN, getX() + fx * far - fz * wide,
+                    getY() + 6 - (far - 7) * 0.35, getZ() + fz * far + fx * wide, 3, 0.7, 0.6, 0.7, 0.0);
+        }
+        if (actionTicks % 8 == 0) {
+            double far = 9 + Math.min(14, actionTicks * 0.4);
+            addZone(getX() + fx * far, getZ() + fz * far);
         }
         if (actionTicks % 10 != 0) return;
         for (LivingEntity e : server.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(20))) {
@@ -690,16 +767,24 @@ public class Gulha extends Monster {
     // No body pushing, so players and mobs can walk under it. It can still be hit.
     @Override public boolean isPushable() { return false; }
     @Override protected void doPush(Entity other) { }
-    @Override protected void playHurtSound(DamageSource source) { playSound(GulhaMod.HURT.get(), 1.1F, getVoicePitch()); }
+    private int lastHurtSound = -100;
+
+    /** One cry every few seconds, so continuous damage is not a constant howl. */
+    @Override
+    protected void playHurtSound(DamageSource source) {
+        if (tickCount - lastHurtSound < 70) return;
+        lastHurtSound = tickCount;
+        playSound(GulhaMod.HURT.get(), 1.0F, getVoicePitch());
+    }
 
     /** Sweep of the tail: everything around him flies and is left dizzy. */
     void tailSweep() {
-        playSound(GulhaMod.SWEEP.get(), 4.0F, 1.0F);
+        playSound(GulhaMod.SWEEP.get(), 3.0F, 1.0F);
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(7, 1, 7))) {
             if (e == this || !e.canBeSeenAsEnemy()) continue;
             Vec3 away = new Vec3(e.getX() - getX(), 0, e.getZ() - getZ()).normalize().scale(1.8);
-            e.hurt(damageSources().mobAttack(this), e instanceof net.minecraft.world.entity.player.Player ? 4.0F : 18.0F);
-            e.setDeltaMovement(away.x, 0.8, away.z);
+            e.hurt(damageSources().mobAttack(this), e instanceof net.minecraft.world.entity.player.Player ? 7.0F : 30.0F);
+            e.setDeltaMovement(away.x * 1.5, 0.9, away.z * 1.5);
             e.hurtMarked = true;
             e.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 140, 0), this);
             e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 50, 2), this);
@@ -711,7 +796,7 @@ public class Gulha extends Monster {
     @Override public int getAmbientSoundInterval() { return 200; }
     @Override protected SoundEvent getHurtSound(DamageSource source) { return GulhaMod.HURT.get(); }
     @Override protected SoundEvent getDeathSound() { return GulhaMod.ROAR.get(); }
-    @Override protected float getSoundVolume() { return 2.5F; }
+    @Override protected float getSoundVolume() { return 1.6F; }
     @Override public boolean removeWhenFarAway(double distance) { return false; }
     @Override public AABB getBoundingBoxForCulling() { return getBoundingBox().inflate(12.0); }
 }

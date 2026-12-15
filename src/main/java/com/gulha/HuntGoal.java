@@ -120,7 +120,7 @@ class HuntGoal extends Goal {
         if (target instanceof Player && target != gulha.getLastHurtByMob() && gulha.distanceTo(target) > 14) {
             gulha.act(Gulha.STALK);
         } else if (target == gulha.getLastHurtByMob()) {
-            gulha.playSound(GulhaMod.SCREECH.get(), 6.0F, 1.0F);
+            gulha.playSound(GulhaMod.SCREECH.get(), 3.5F, 1.0F);
         } else {
             charge();
         }
@@ -130,7 +130,7 @@ class HuntGoal extends Goal {
     private void charge() {
         busy = 14;
         gulha.act(Gulha.SCREECH);
-        gulha.playSound(GulhaMod.SCREECH.get(), 6.0F, 0.9F);
+        gulha.playSound(GulhaMod.SCREECH.get(), 3.5F, 0.9F);
     }
 
     @Override
@@ -202,7 +202,7 @@ class HuntGoal extends Goal {
         if (lost >= 100) {
             busy = 60;
             gulha.act(Gulha.SNIFF);
-            gulha.playSound(GulhaMod.SNIFF.get(), 4.0F, 1.0F);
+            gulha.playSound(GulhaMod.SNIFF.get(), 2.0F, 1.0F);
             return;
         }
         // Gives up for a while on prey that cannot be reached.
@@ -227,7 +227,7 @@ class HuntGoal extends Goal {
             busy = 60;
             cooldown = 100;
             gulha.act(Gulha.BREATH);
-            gulha.playSound(GulhaMod.TOXIC.get(), 6.0F, 1.0F);
+            gulha.playSound(GulhaMod.TOXIC.get(), 3.5F, 1.0F);
         } else if (inReach(target, 0)) {
             gulha.driveSpeed = 0;
             noProgress = 0;
@@ -238,7 +238,7 @@ class HuntGoal extends Goal {
                 gulha.act(Gulha.BITE);
             }
         } else {
-            gulha.driveSpeed = target instanceof Player ? PLAYER_CHASE : BEAST_CHASE;
+            gulha.driveSpeed = gulha.swimmingDeep() ? 0.5 : target instanceof Player ? PLAYER_CHASE : BEAST_CHASE;
         }
     }
 
@@ -288,7 +288,7 @@ class HuntGoal extends Goal {
     }
 
     private void snap(LivingEntity target) {
-        gulha.playSound(GulhaMod.BITE.get(), 4.0F, 0.95F);
+        gulha.playSound(GulhaMod.BITE.get(), 2.5F, 0.95F);
         if (!prey(target) || !inReach(target, 2.5)) return;
         boolean player = target instanceof Player;
         // About four bites for a player; armour does not help.
@@ -329,7 +329,14 @@ class HuntGoal extends Goal {
             gulha.aimAt(held);
             held.hurt(gulha.damageSources().mobAttack(gulha), held instanceof Player ? 1.0F : 4.0F);
             held.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 6), gulha);
-            gulha.playSound(GulhaMod.STEP.get(), 5.0F, 0.6F);
+            gulha.playSound(GulhaMod.STEP.get(), 2.0F, 0.6F);
+            held.setDeltaMovement(0, -1.4, 0);
+            held.hurtMarked = true;
+        }
+        // A small bounce from the violence of the blow.
+        if (kind == Hold.SLAM && t == 32) {
+            held.setDeltaMovement(0, 0.45, 0);
+            held.hurtMarked = true;
         }
         if (kind == Hold.SLAM && t == 46) {
             if (held instanceof Mob mob) mob.setNoAi(false);
@@ -340,24 +347,24 @@ class HuntGoal extends Goal {
         if (t % 4 == 0 && (kind != Hold.TOSS || t < 40)) {
             level.sendParticles(new DustParticleOptions(new Vector3f(0.55F, 0, 0), 2.0F), at.x, at.y, at.z, 14, 0.5, 0.4, 0.5, 0);
         }
-        if (t == 12 || (kind == Hold.SLAM && t == 28)) gulha.playSound(GulhaMod.BITE.get(), 3.0F, 0.7F);
+        if (t == 12 || (kind == Hold.SLAM && t == 28)) gulha.playSound(GulhaMod.BITE.get(), 2.5F, 0.7F);
         if (t < Hold.length(kind)) return;
         LivingEntity food = held;
         held = null;
         gulha.setTarget(null);
         food.stopRiding();
-        gulha.playSound(GulhaMod.BITE.get(), 4.0F, 0.8F);
+        gulha.playSound(GulhaMod.BITE.get(), 2.5F, 0.8F);
         if (kind >= Hold.SPIT_SIDE) {
             // Not meat: thrown away.
             Vec3 away = gulha.mouth(p[0] + 4, p[1], kind == Hold.SPIT_SIDE ? 9 : 0).subtract(at).normalize().scale(2.8);
             food.teleportTo(at.x, at.y, at.z);
+            food.hurt(gulha.damageSources().mobAttack(gulha), 20.0F);
             Vec3 left = gulha.mouth(0, 0, 1).subtract(gulha.mouth(0, 0, 0));
             Vec3 front = gulha.mouth(1, 0, 0).subtract(gulha.mouth(0, 0, 0));
             // Flung hard sideways with a whip of the head, or hurled down in front of him.
             Vec3 shot = kind == Hold.SPIT_SIDE ? left.scale(3.2).add(front.scale(0.6)) : front.scale(1.3);
             food.setDeltaMovement(shot.x, kind == Hold.SPIT_SIDE ? 0.5 : -3.0, shot.z);
             food.hurtMarked = true;
-            food.hurt(gulha.damageSources().mobAttack(gulha), 20.0F);
             gulha.act(Gulha.NONE);
             ignored.put(food.getUUID(), gulha.tickCount + 300);
             return;
@@ -373,7 +380,7 @@ class HuntGoal extends Goal {
         } else {
             gulha.heal(value);
         }
-        gulha.playSound(GulhaMod.SWALLOW.get(), 4.0F, 0.9F);
+        gulha.playSound(GulhaMod.SWALLOW.get(), 2.5F, 0.9F);
         busy = 30;
         gulha.act(Gulha.EAT);
     }

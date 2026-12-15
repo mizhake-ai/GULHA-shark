@@ -2,10 +2,12 @@ package com.gulha.client;
 
 import com.gulha.Gulha;
 import com.gulha.GulhaMod;
+import com.gulha.Hold;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -16,11 +18,32 @@ import net.minecraftforge.fml.common.Mod;
 public class CameraShake {
     private static CameraType before;
 
+    private static float throat;
+
+    @SubscribeEvent
+    public static void overlay(RenderGuiEvent.Pre event) {
+        if (throat <= 0.01F) return;
+        int w = event.getWindow().getGuiScaledWidth(), h = event.getWindow().getGuiScaledHeight();
+        int edge = ((int) (throat * 235) << 24) | 0x5A0A14, centre = ((int) (throat * 255) << 24) | 0x1A0206;
+        event.getGuiGraphics().fillGradient(0, 0, w, h, edge, centre);
+    }
+
     @SubscribeEvent
     public static void camera(TickEvent.ClientTickEvent event) {
         Minecraft game = Minecraft.getInstance();
         if (event.phase != TickEvent.Phase.END) return;
         boolean held = game.player != null && game.player.getVehicle() instanceof Gulha;
+        throat = 0;
+        if (held) {
+            Gulha g = (Gulha) game.player.getVehicle();
+            int length = Hold.length(g.kind());
+            if (g.action() == Gulha.HOLD && g.kind() < Hold.SPIT_SIDE && g.actionTicks > length - 14) {
+                // Swallowed: first person, and the view darkens down the throat.
+                throat = Math.min(1.0F, (g.actionTicks - (length - 14)) / 14.0F);
+                if (game.options.getCameraType() != CameraType.FIRST_PERSON) game.options.setCameraType(CameraType.FIRST_PERSON);
+                return;
+            }
+        }
         if (held && before == null) {
             before = game.options.getCameraType();
             game.options.setCameraType(CameraType.THIRD_PERSON_BACK);
