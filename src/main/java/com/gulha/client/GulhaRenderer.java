@@ -165,6 +165,13 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.tongueAmp = 0.45F * k;
                 m.tonguePhase = time * 0.9F;
             }
+            case Gulha.SEARCH -> {
+                // Head sweeps to both sides, goes low, then rises, with a slow crouch.
+                m.turn = 0.9F * Mth.sin(time * 0.075F);
+                m.pitch = 0.35F * Mth.sin(time * 0.05F + 1.2F);
+                m.crouch = 0.35F * Math.max(0, Mth.sin(time * 0.045F));
+                m.lean = -0.1F * m.crouch;
+            }
             case Gulha.PEEK -> {
                 float k = Mth.sin(Mth.clamp(time / 50.0F, 0, 1) * Mth.PI);
                 m.turn = 0.9F * k;

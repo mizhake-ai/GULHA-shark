@@ -61,7 +61,7 @@ class HuntGoal extends Goal {
         if (d > RANGE) return false;
         // The player is always found inside the sphere: in front, behind, above or below.
         if (e instanceof Player) return true;
-        if (d < 40 || (e.isInWater() && d < 60)) return true;
+        if (gulha.hungry() || d < 40 || (e.isInWater() && d < 60)) return true;
         if (e.isCrouching()) return false;
         Vec3 before = heard.get(e.getUUID());
         if (before != null && before.distanceToSqr(e.position()) > 0.04) return true;
@@ -74,7 +74,7 @@ class HuntGoal extends Goal {
         double d = gulha.distanceTo(e);
         if (e instanceof Enemy) return d < 40 || (gulha.hungry() && d < 100);
         float health = gulha.getHealth() / gulha.getMaxHealth();
-        if (e.getBbWidth() < 0.8F) return health < 0.5F && d < 30;
+        if (e.getBbHeight() < 1.0F) return health < 0.5F && d < 30;
         return health < 0.8F || gulha.hungry();
     }
 
@@ -104,7 +104,12 @@ class HuntGoal extends Goal {
             }
         }
         heard = now;
-        if (best != null && gulha.getTarget() == null) gulha.setTarget(best);
+        LivingEntity current = gulha.getTarget();
+        boolean weak = gulha.getHealth() < gulha.getMaxHealth() * 0.75F;
+        // A player inside his range takes him away from whatever he is busy with.
+        boolean switchToPlayer = best instanceof Player && current != null && !(current instanceof Player) && !weak
+                && busy == 0 && held == null && slamPrey == null && !gulha.burrowed() && !gulha.leaping();
+        if (best != null && (current == null || switchToPlayer)) gulha.setTarget(best);
     }
 
     @Override
@@ -193,7 +198,7 @@ class HuntGoal extends Goal {
         }
         if (gulha.leaping()) {
             // In the air with open jaws: bites whatever comes within reach.
-            if (prey(target) && cooldown == 0 && inJaws(target) && gulha.action() != Gulha.BITE) {
+            if (prey(target) && cooldown == 0 && gulha.leapActive() && inJaws(target) && gulha.action() != Gulha.BITE) {
                 gulha.aimAt(target);
                 snap(target);
                 cooldown = 30;
@@ -298,6 +303,9 @@ class HuntGoal extends Goal {
             peekWait = 500;
             gulha.driveSpeed = 0;
             gulha.act(Gulha.PEEK);
+        } else if (distance > 22 && gulha.canBurrow() && !gulha.swimmingDeep() && gulha.getRandom().nextInt(160) == 0) {
+            // Sometimes he chases from under the ground and bursts out with his jaws open.
+            gulha.diveFor(900);
         } else if (cooldown == 0 && lungeWait == 0 && distance > 8 && distance < 13 && gulha.onGround()
                 && !gulha.swimmingDeep() && Math.abs(Mth.wrapDegrees(yaw - gulha.getYRot())) < 20
                 && gulha.getRandom().nextInt(30) == 0) {
