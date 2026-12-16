@@ -61,12 +61,15 @@ public class Gulha extends Monster {
     float driveYaw;
     double driveSpeed;
     private int wanderTime, stuckTime, detourTime, detourSide = 1;
-    private int ramCooldown, burrowTimer, ambushTimer;
+    private int ramCooldown, burrowTimer, ambushTimer, lungeTicks, trapTimer, barTimer;
+    private Vec3 trapSample = Vec3.ZERO;
+    /** Client side: smoothed speed, to avoid stuttering between standing and walking poses. */
+    public float smoothMove, smoothMoveO, finLevel, finLevelO;
     private boolean leaping;
+    private int phase, phaseTime = 400;
     private int weaveTime, lookTime;
     private float weaveDir = 1, headYaw;
     private double leapVy, leapX, leapZ;
-    private final Map<BlockPos, Integer> damaged = new HashMap<>();
 
     /** Rotten meat stored up for the toxic breath, 0 to 5. */
     int toxin;
@@ -74,6 +77,9 @@ public class Gulha extends Monster {
     int fed;
     private int meal;
     private boolean leapAttack;
+
+    void lunge() { lungeTicks = 8; }
+    boolean lunging() { return lungeTicks > 0; }
 
     boolean hungry() { return fed <= 0; }
 
@@ -162,15 +168,24 @@ public class Gulha extends Monster {
         float moved = (float) Math.sqrt(dx * dx + dz * dz);
         if (level().isClientSide) {
             gaitO = gait;
+            smoothMoveO = smoothMove;
+            smoothMove += (Math.min(moved, 0.6F) - smoothMove) * 0.25F;
+            finLevelO = finLevel;
+            boolean cruise = (burrowed() || swimmingDeep()) && (action() == NONE || action() == STALK);
+            finLevel += ((cruise ? 1.0F : burrowed() || swimmingDeep() ? 0.3F : 0.0F) - finLevel) * 0.05F;
             // Longer strides but a quicker rhythm when he runs.
             gait += Math.min(moved, 1.0F) / (moved > 0.18F ? 6.0F : 8.4F);
             return;
         }
         if (ramCooldown > 0) ramCooldown--;
+        if (lungeTicks > 0) lungeTicks--;
+        if (barTimer > 0) barTimer--;
+        trapCheck();
         if (fed > 0) fed--;
         breathBar.setProgress(toxin / 5.0F);
-        breathBar.setVisible(toxin > 0);
+        breathBar.setVisible(toxin > 0 && barTimer > 0);
         if (burpIn > 0 && --burpIn == 0) burp();
+        if (tickCount % 100 == 0 && !cracks.isEmpty()) crackTick();
         if (!zones.isEmpty()) zoneTick();
         int act = action();
         if (act == LAND && actionTicks >= 26) act(NONE);
@@ -210,6 +225,23 @@ public class Gulha extends Monster {
         }
     }
 
+    /** Caught between walls or in a pit: he digs himself out through the ground. */
+    private void trapCheck() {
+        if (tickCount % 60 != 0) return;
+        boolean wants = getTarget() != null || driveSpeed > 0.05;
+        boolean free = burrowed() || leaping || action() == HOLD || action() == FALLEN || action() == LAND;
+        if (wants && !free && position().distanceTo(trapSample) < 2.0) {
+            if (++trapTimer >= 2) {
+                trapTimer = 0;
+                burrowTimer = 70;
+                dive();
+            }
+        } else {
+            trapTimer = 0;
+        }
+        trapSample = position();
+    }
+
     /** Deep enough to swim: there is water at chest height. */
     public boolean swimmingDeep() {
         return level().getFluidState(BlockPos.containing(getX(), getY() + 3.0, getZ())).is(FluidTags.WATER);
@@ -223,7 +255,7 @@ public class Gulha extends Monster {
 
     private boolean canBurrow() {
         BlockState under = level().getBlockState(getOnPos());
-        return onGround() && !swimmingDeep() && (natural(under) || under.is(BlockTags.DIRT) || under.is(Blocks.GRASS_BLOCK)
+        return onGround() && !swimmingDeep() && (Resist.terrain(under) || under.is(BlockTags.DIRT) || under.is(Blocks.GRASS_BLOCK)
                 || under.is(BlockTags.SAND) || under.is(BlockTags.BASE_STONE_OVERWORLD));
     }
 
@@ -244,11 +276,30 @@ public class Gulha extends Monster {
                 driveYaw = getYRot() + random.nextInt(121) - 60;
             }
             if (--burrowTimer <= 0) surface(false);
+            // Towards the end of the swim he goes looking for prey to come up under.
+            if (burrowTimer < 500 && getTarget() == null && tickCount % 40 == 0) {
+                LivingEntity prey = nearestAnimal();
+                if (prey != null && (hungry() || random.nextBoolean())) setTarget(prey);
+            }
             return;
+        }
+        if (--phaseTime <= 0) {
+            // Walk about, watch and search, then a long swim underground or in water.
+            phase = (phase + 1) % 3;
+            phaseTime = phase == 0 ? 1500 + random.nextInt(1200) : phase == 1 ? 900 + random.nextInt(900) : 3000 + random.nextInt(2400);
+            if (phase == 2) {
+                if (canBurrow() || swimmingDeep()) {
+                    burrowTimer = phaseTime;
+                    if (!swimmingDeep()) dive();
+                    wanderTime = 40;
+                    return;
+                }
+                phaseTime = 1;
+            }
         }
         if (--wanderTime > 0) return;
         wanderTime = 80 + random.nextInt(120);
-        int roll = random.nextInt(100);
+        int roll = phase == 1 ? random.nextInt(32) : 46 + random.nextInt(54);
         if (hungry() && roll < 65) {
             LivingEntity animal = nearestAnimal();
             if (animal != null) {
@@ -537,6 +588,9 @@ public class Gulha extends Monster {
         boolean water = swimmingDeep();
         boolean busy = action() != NONE && action() != STALK;
         double speed = busy ? 0 : driveSpeed;
+        // Swimming in water also counts as the long swim of his day.
+        // A leaping lunge ignores everything else.
+        if (lungeTicks > 0) speed = 0.8;
         float wanted = driveYaw;
         if (detourTime > 0) {
             detourTime--;
@@ -564,8 +618,17 @@ public class Gulha extends Monster {
             if (target != null && ambushStep(target, true)) return;
             // Climbs the bank when he runs into it.
             vy = horizontalCollision && speed > 0 ? 0.4 : Mth.clamp((depth - getY()) * 0.08, -0.25, 0.25);
-            if (tickCount % 3 == 0 && level() instanceof ServerLevel server) {
-                server.sendParticles(ParticleTypes.SPLASH, getX(), surface + 0.1, getZ(), 20, 1.5, 0.1, 1.5, 0.1);
+            if (tickCount % 2 == 0 && level() instanceof ServerLevel server) {
+                // The back fin parts the water: a V-shaped wake that fades behind him.
+                double wx = -Mth.sin(angle), wz = Mth.cos(angle);
+                for (int k = 0; k < 6; k++) {
+                    double back = 1.0 + k * 1.1, side = 0.8 + k * 0.4;
+                    for (int s = -1; s <= 1; s += 2) {
+                        server.sendParticles(ParticleTypes.SPLASH, getX() + wx * (1.5 - back) + wz * side * s, surface + 0.1,
+                                getZ() + wz * (1.5 - back) - wx * side * s, 2, 0.1, 0.05, 0.1, 0.02);
+                    }
+                }
+                server.sendParticles(ParticleTypes.FISHING, getX() + wx * 1.5, surface + 0.05, getZ() + wz * 1.5, 2, 0.4, 0, 0.4, 0);
             }
         } else if (onGround()) {
             vy = horizontalCollision && speed > 0 ? 0.75 : -0.08;
@@ -589,57 +652,67 @@ public class Gulha extends Monster {
         }
     }
 
-    private static boolean natural(BlockState s) {
-        return s.is(BlockTags.DIRT) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.SAND);
-    }
+    /** Cracks left on blocks he has hit but not yet broken: {hits, needed, last hit tick}. */
+    private final Map<BlockPos, int[]> cracks = new HashMap<>();
 
     /**
-     * Wood, glass and earth give way at once. Stone and metal crack first:
-     * each charge breaks only a couple of those blocks.
+     * He goes through what people build. Each kind of block takes a number of blows
+     * (see Resist); what he hits and cannot break yet stays cracked.
      */
     private void demolish() {
         float angle = yBodyRot * Mth.DEG_TO_RAD;
         double fx = -Mth.sin(angle), fz = Mth.cos(angle);
         BlockState low = level().getBlockState(BlockPos.containing(getX() + fx * 3, getY() + 0.5, getZ() + fz * 3));
         // Climbs natural ground, but does not walk up onto buildings.
-        setMaxUpStep(low.isAir() || natural(low) ? 2.0F : 1.0F);
-        plough(fx, fz);
-        int toughLeft = 2, flying = 10;
+        setMaxUpStep(low.isAir() || Resist.terrain(low) ? 2.0F : 1.0F);
+        boolean trapped = stuckTime >= 20;
+        boolean ram = getTarget() != null && ramCooldown == 0;
+        int toughLeft = 2, flying = 10, budget = 160;
         boolean rammed = false;
-        for (int up = 2; up <= 8; up++) {
-            for (int ahead = 2; ahead <= 6; ahead++) {
-                for (int side = -2; side <= 2; side++) {
+        for (int up = 0; up <= 10; up++) {
+            for (int ahead = -1; ahead <= 7; ahead++) {
+                for (int side = -3; side <= 3; side++) {
+                    if (budget <= 0) break;
                     BlockPos pos = BlockPos.containing(getX() + fx * ahead - fz * side,
                             getY() + up + 0.1, getZ() + fz * ahead + fx * side);
                     BlockState state = level().getBlockState(pos);
-                    if (state.isAir() || state.hasBlockEntity() || !state.getFluidState().isEmpty()) continue;
-                    if (state.is(BlockTags.LOGS)) continue;
+                    if (state.isAir() || !state.getFluidState().isEmpty()) continue;
                     boolean leaves = state.is(BlockTags.LEAVES);
                     if (!leaves && state.getCollisionShape(level(), pos).isEmpty()) continue;
-                    float hardness = state.getDestroySpeed(level(), pos);
-                    if (hardness < 0) continue;
-                    if (natural(state) && stuckTime < 20 && level().getBlockState(pos.above(2)).isAir()) continue;
-                    boolean soft = (natural(state) && stuckTime >= 20) || leaves || hardness <= 0.8F || state.is(BlockTags.MINEABLE_WITH_AXE)
-                            || state.is(BlockTags.MINEABLE_WITH_SHOVEL);
-                    if (!soft) {
-                        if (getTarget() == null || ramCooldown > 0) continue;
+                    int needed = Resist.hits(state, level(), pos);
+                    if (needed < 0) continue;
+                    boolean terrain = Resist.terrain(state);
+                    // Ground he can walk over is left alone, unless it is a wall above step height or he is trapped.
+                    if (terrain && !(trapped && up >= 1) && (up < 2 || level().getBlockState(pos.above(2)).isAir())) continue;
+                    // Close to the ground only soft things are cleared on the way; hard blocks are rammed.
+                    if (needed > 1) {
+                        if (!ram || up < 1 || ahead < 2 || ahead > 6 || side < -2 || side > 2 || state.hasBlockEntity()) continue;
                         rammed = true;
-                        int needed = hardness >= 25 ? 14 : hardness >= 4 ? 8 : 2 + Math.floorMod(pos.hashCode(), 3);
-                        int hits = damaged.merge(pos, 1, Integer::sum);
-                        if (hits < needed || toughLeft <= 0) {
-                            level().destroyBlockProgress(pos.hashCode(), pos, Math.min(9, 2 + hits * 7 / needed));
+                        int[] c = cracks.computeIfAbsent(pos.immutable(), k -> new int[]{0, needed, 0});
+                        c[0]++;
+                        c[2] = tickCount;
+                        if (c[0] < needed || toughLeft <= 0) {
+                            level().destroyBlockProgress(pos.hashCode(), pos, Math.min(9, c[0] * 9 / needed));
                             continue;
                         }
                         toughLeft--;
-                        damaged.remove(pos);
+                        cracks.remove(pos);
                         level().destroyBlockProgress(pos.hashCode(), pos, -1);
                     }
+                    budget--;
                     if (leaves) {
                         level().destroyBlock(pos, false, this);
-                    } else if (flying > 0) {
+                    } else if (state.is(BlockTags.LOGS)) {
+                        // The whole trunk comes down, as items.
+                        for (BlockPos log = pos; budget > -40 && level().getBlockState(log).is(BlockTags.LOGS); log = log.above()) {
+                            level().destroyBlock(log, true, this);
+                            budget--;
+                        }
+                    } else if ((terrain || needed > 1) && !state.hasBlockEntity() && flying > 0) {
                         flying--;
                         fling(pos, state, fx, fz);
                     } else {
+                        // Wood, fences, glass, furniture...: they break and drop as items.
                         level().destroyBlock(pos, true, this);
                     }
                 }
@@ -649,29 +722,18 @@ public class Gulha extends Monster {
             ramCooldown = 30;
             playSound(GulhaMod.STEP.get(), 2.0F, 0.6F);
         }
-        if (damaged.size() > 400) damaged.clear();
     }
 
-    /** Trees do not stop him: leaves vanish and trunks drop as items, from the ground up. */
-    private void plough(double fx, double fz) {
-        int budget = 90;
-        for (int up = 0; up <= 10 && budget > 0; up++) {
-            for (int ahead = -1; ahead <= 7 && budget > 0; ahead++) {
-                for (int side = -3; side <= 3 && budget > 0; side++) {
-                    BlockPos pos = BlockPos.containing(getX() + fx * ahead - fz * side,
-                            getY() + up + 0.1, getZ() + fz * ahead + fx * side);
-                    BlockState state = level().getBlockState(pos);
-                    if (state.is(BlockTags.LEAVES)) {
-                        level().destroyBlock(pos, false, this);
-                        budget--;
-                    } else if (state.is(BlockTags.LOGS) && (getTarget() != null || driveSpeed > 0)) {
-                        // The whole trunk comes down with it.
-                        for (BlockPos log = pos; budget > -40 && level().getBlockState(log).is(BlockTags.LOGS); log = log.above()) {
-                            level().destroyBlock(log, true, this);
-                            budget--;
-                        }
-                    }
-                }
+    /** Keeps the cracks on screen, and lets old ones heal. */
+    private void crackTick() {
+        for (java.util.Iterator<Map.Entry<BlockPos, int[]>> it = cracks.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<BlockPos, int[]> e = it.next();
+            int[] c = e.getValue();
+            if (tickCount - c[2] > 1200 || level().getBlockState(e.getKey()).isAir()) {
+                level().destroyBlockProgress(e.getKey().hashCode(), e.getKey(), -1);
+                it.remove();
+            } else {
+                level().destroyBlockProgress(e.getKey().hashCode(), e.getKey(), Math.min(9, c[0] * 9 / c[1]));
             }
         }
     }
@@ -703,6 +765,7 @@ public class Gulha extends Monster {
 
     void digest() {
         toxin = Math.min(5, toxin + 1);
+        barTimer = 140;
         playSound(GulhaMod.DIGEST.get(), 2.0F, 1.0F);
         burpIn = 60;
     }
@@ -715,6 +778,9 @@ public class Gulha extends Monster {
 
     private final java.util.List<double[]> zones = new java.util.ArrayList<>();
     private static final DustParticleOptions GREEN = new DustParticleOptions(new Vector3f(0.2F, 0.85F, 0.1F), 3.5F);
+
+    /** Where the breath is aimed. */
+    Vec3 breathGoal = Vec3.ZERO;
 
     private void addZone(double x, double z) {
         double top = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(x), Mth.floor(z));
@@ -746,28 +812,40 @@ public class Gulha extends Monster {
         }
     }
 
-    /** One tick of the toxic miasma, in a cone in front of him. */
+    /** One tick of the toxic breath: a thick green stream of spit arcing from his mouth to the ground. */
     void miasma() {
         ServerLevel server = (ServerLevel) level();
-        float angle = yBodyRot * Mth.DEG_TO_RAD;
-        double fx = -Mth.sin(angle), fz = Mth.cos(angle);
-        for (int i = 0; i < 12; i++) {
-            double far = 7 + random.nextDouble() * Math.min(14, actionTicks * 0.6);
-            double wide = (random.nextDouble() - 0.5) * far * 0.5;
-            server.sendParticles(GREEN, getX() + fx * far - fz * wide,
-                    getY() + 6 - (far - 7) * 0.35, getZ() + fz * far + fx * wide, 3, 0.7, 0.6, 0.7, 0.0);
+        Vec3 from = mouth(7.0, 5.5, 0);
+        double dx = breathGoal.x - from.x, dz = breathGoal.z - from.z;
+        double flat = Math.max(0.01, Math.sqrt(dx * dx + dz * dz));
+        double range = Mth.clamp(flat, 10, 22);
+        double ux = dx / flat, uz = dz / flat;
+        double groundY = server.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(from.x + ux * range), Mth.floor(from.z + uz * range));
+        double drop = groundY - from.y;
+        double front = Math.min(range, actionTicks * 1.6);
+        for (double s = Math.max(0, front - 12); s <= front; s += 0.6) {
+            double u = s / range;
+            double px = from.x + ux * s, py = from.y + drop * u * u, pz = from.z + uz * s;
+            server.sendParticles(GREEN, px, py, pz, 4, 0.3, 0.3, 0.3, 0);
+            if (random.nextInt(3) == 0) server.sendParticles(ParticleTypes.ITEM_SLIME, px, py, pz, 2, 0.3, 0.3, 0.3, 0.03);
         }
-        if (actionTicks % 8 == 0) {
-            double far = 9 + Math.min(14, actionTicks * 0.4);
-            addZone(getX() + fx * far, getZ() + fz * far);
+        if (front >= range * 0.9) {
+            Vec3 end = new Vec3(from.x + ux * range, groundY, from.z + uz * range);
+            server.sendParticles(GREEN, end.x, end.y + 0.5, end.z, 12, 1.6, 0.4, 1.6, 0);
+            if (actionTicks % 8 == 0) addZone(end.x, end.z);
         }
         if (actionTicks % 10 != 0) return;
-        for (LivingEntity e : server.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(20))) {
-            double dx = e.getX() - getX(), dz = e.getZ() - getZ();
-            double far = Math.sqrt(dx * dx + dz * dz);
-            if (e == this || far > 21 || (dx * fx + dz * fz) / Math.max(far, 0.01) < 0.8) continue;
-            e.addEffect(new MobEffectInstance(MobEffects.POISON, 160, 1), this);
-            e.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 160, 0), this);
+        for (LivingEntity e : server.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(26))) {
+            if (e == this) continue;
+            for (double s = 0; s <= front; s += 1.5) {
+                double u = s / range;
+                double px = from.x + ux * s, py = from.y + drop * u * u, pz = from.z + uz * s;
+                if (e.getBoundingBox().inflate(2.0).contains(px, py, pz)) {
+                    e.addEffect(new MobEffectInstance(MobEffects.POISON, 160, 1), this);
+                    e.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 160, 0), this);
+                    break;
+                }
+            }
         }
     }
 

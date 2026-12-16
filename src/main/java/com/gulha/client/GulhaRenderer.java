@@ -40,13 +40,17 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         if (e.burrowed()) {
             light = LevelRenderer.getLightColor(e.level(), BlockPos.containing(e.getX(), e.getY() + 7.5, e.getZ()));
         }
-        float walk = Mth.clamp(e.walkAnimation.speed(partial) * 2.5F, 0, 1);
+        float walk = 0;
         float idlePhase = (e.tickCount + partial) / 20.0F / mesh.duration[Mesh.IDLE];
         float walkPhase = Mth.lerp(partial, e.gaitO, e.gait);
         float time = e.actionTicks + partial;
-        float speed = e.walkAnimation.speed(partial);
-        float run = Mth.clamp((speed - 0.45F) * 2.0F, 0, 1);
+        float moving = Mth.lerp(partial, e.smoothMoveO, e.smoothMove);
+        walk = Mth.clamp(moving * 14.0F, 0, 1);
+        float speed = Mth.clamp(moving * 3.6F, 0, 1);
+        float run = Mth.clamp((moving - 0.13F) / 0.12F, 0, 1);
         Mesh.Motion m = new Mesh.Motion();
+        m.armAmp = 0.1F + 0.14F * walk;
+        m.armPhase = walk > 0.3F ? walkPhase * Mth.TWO_PI : (e.tickCount + partial) * 0.08F;
         m.sway = 0.05F + 0.04F * walk;
         m.swayPhase = Mth.lerp(walk, (e.tickCount + partial) * 0.07F, walkPhase * Mth.TWO_PI);
         // Running: body low and leaning forward.
@@ -63,21 +67,19 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             case Gulha.HOLD -> {
                 int kind = e.kind();
                 double[] p = Hold.mouth(kind, time);
-                float slam = kind == Hold.SLAM && time >= 28 && time < 60 ? 1.0F - Mth.clamp((time - 46) / 14.0F, 0, 1) : 0;
-                float reach = Math.max(-aim, 0) * slam;
                 m.turn = (float) p[2] * 0.22F;
                 m.pitch = (float) (p[1] - 6) * 0.1F;
-                m.crouch = (float) Math.max(0, 5 - p[1]) * 0.13F * (1 - slam) + 0.65F * reach;
+                m.crouch = (float) Math.max(0, 5 - p[1]) * 0.13F;
                 m.lean = -m.crouch * 0.4F;
-                m.pitch = m.pitch * (1 - slam) - 0.4F * reach;
-                boolean gaping = (kind == Hold.TOSS && time > 40) || (kind == Hold.SLAM && time > 30 && time < 50);
-                m.jaw = gaping ? 0.75F : 0.22F;
-                // Swallowing: head up and jaws wide open, the prey slides down the throat.
-                if (kind < Hold.SPIT_SIDE) {
+                boolean gaping = (kind == Hold.TOSS && time > 40) || (kind == Hold.SLAM && time > 16);
+                m.jaw = gaping ? 0.8F : 0.22F;
+                // Swallowing: head far back and jaws wide open, the prey slides down the throat.
+                if (kind != Hold.SLAM && kind < Hold.SPIT_SIDE) {
                     float sw = Mth.clamp((time - (Hold.length(kind) - 14)) / 8.0F, 0, 1);
-                    m.pitch = Mth.lerp(sw, m.pitch, 0.55F);
-                    m.jaw = Mth.lerp(sw, m.jaw, 0.9F);
-                    m.lean += 0.2F * sw;
+                    m.pitch = Mth.lerp(sw, m.pitch, 0.9F);
+                    m.jaw = Mth.lerp(sw, m.jaw, 1.1F);
+                    m.lean += 0.35F * sw;
+                    m.crouch *= 1 - sw;
                 }
             }
             case Gulha.TAIL -> {
@@ -102,20 +104,20 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             case Gulha.LEAP -> {
                 // Looks up with the jaws open, snaps them shut at the top, then falls head first.
                 if (time < 13) {
-                    m.jaw = 0.95F;
-                    m.pitch = 0.5F;
-                    m.lean = 0.7F * Mth.clamp(time / 8.0F, 0, 1);
-                    m.tuck = 0.4F;
+                    m.jaw = 1.05F;
+                    m.pitch = 0.8F;
+                    m.lean = 1.25F * Mth.clamp(time / 6.0F, 0, 1);
+                    m.tuck = 0.6F;
                 } else if (time < 22) {
                     float k = (time - 13) / 9.0F;
-                    m.jaw = 0.95F * (1 - k * k);
-                    m.pitch = 0.5F - 0.7F * k;
-                    m.lean = 0.7F - 1.0F * k;
+                    m.jaw = 1.05F * (1 - k * k);
+                    m.pitch = 0.8F - 1.3F * k;
+                    m.lean = 1.25F - 1.65F * k;
                 } else {
                     m.jaw = 0;
-                    m.pitch = -0.4F;
-                    m.lean = -0.3F;
-                    m.crouch = 0.25F;
+                    m.pitch = -0.5F;
+                    m.lean = -0.4F;
+                    m.crouch = 0.35F;
                 }
                 m.free = time < 22;
             }
@@ -186,7 +188,9 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             m.sway = 0.16F;
             m.wave = 0.1F;
             m.swayPhase = (e.tickCount + partial) * 0.1F;
-            m.fin = 1.0F;
+            m.fin = Mth.lerp(partial, e.finLevelO, e.finLevel);
+            m.armAmp = 0.3F;
+            m.armPhase = (e.tickCount + partial) * 0.2F;
         } else if (e.swimmingDeep() && e.action() != Gulha.LEAP && e.action() != Gulha.LAND && e.action() != Gulha.HOLD) {
             walk = 0;
             m.crouch = 0;
@@ -198,7 +202,9 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             m.sway = 0.2F;
             m.wave = 0.13F;
             m.swayPhase = (e.tickCount + partial) * 0.11F;
-            m.fin = e.action() == Gulha.NONE || e.action() == Gulha.STALK ? 1.0F : 0.3F;
+            m.fin = Mth.lerp(partial, e.finLevelO, e.finLevel);
+            m.armAmp = 0.3F;
+            m.armPhase = (e.tickCount + partial) * 0.2F;
         }
         mesh.pose(idlePhase, walkPhase, walk, m);
 

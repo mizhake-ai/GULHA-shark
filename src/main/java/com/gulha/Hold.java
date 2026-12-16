@@ -2,13 +2,16 @@ package com.gulha;
 
 /** Path of the jaws (ahead, up, left) during each way of devouring. Shared by logic and animation. */
 public final class Hold {
-    public static final int TOSS = 0, GULP = 1, SLAM = 2, SPIT_SIDE = 3, SPIT_DOWN = 4;
+    public static final int TOSS = 0, GULP = 1, SLAM = 2, SLAM_EAT = 3, SPIT_SIDE = 4, SPIT_DOWN = 5;
+    /** Tick of the slam at which the prey leaves his jaws. */
+    public static final int SLAM_RELEASE = 24;
 
     public static int length(int kind) {
         return switch (kind) {
             case TOSS -> 74;
             case GULP -> 50;
-            case SLAM -> 64;
+            case SLAM -> SLAM_RELEASE + 1;
+            case SLAM_EAT -> 42;
             case SPIT_SIDE -> 28;
             default -> 30;
         };
@@ -35,15 +38,11 @@ public final class Hold {
                 ahead = 6.5 - 2.0 * k;
             }
         } else if (kind == SLAM) {
-            if (t < 20) {
-                up = 6 + 3 * Math.min(1, t / 14.0);
-            } else if (t < 28) {
-                up = 9 - 8.3 * (t - 20) / 8.0;
-            } else if (t < 46) {
-                up = 0.7;
-            } else {
-                up = 0.7 + 7 * Math.min(1, (t - 46) / 14.0);
-            }
+            // Lifts the prey, then brings the head down hard.
+            up = t < 16 ? 6 + 3.5 * Math.min(1, t / 14.0) : 9.5 - 8.8 * Math.min(1, (t - 16) / 8.0);
+            ahead = 6.5 + (t < 16 ? 0 : 1.5 * Math.min(1, (t - 16) / 8.0));
+        } else if (kind == SLAM_EAT) {
+            up = 0.7 + 8.3 * Math.min(1, Math.max(0, (t - 6) / 18.0));
         } else if (kind == SPIT_SIDE) {
             left = 3.0 * Math.sin(t * 0.7);
         } else {

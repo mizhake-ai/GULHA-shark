@@ -24,6 +24,7 @@ final class Mesh {
     private final int jaw, head, neck, chest, pelvis;
     private final int[] tail = new int[4];
     private final int[] dorsal = new int[3];
+    private final int[] arms = new int[4];
     private final int[][] legs = new int[2][4];
     private final Matrix4f[] local;
     private final Vector3f lowerTeeth, upperTeeth;
@@ -69,6 +70,10 @@ final class Mesh {
         dorsal[0] = names.get("Fin_Front_041");
         dorsal[1] = names.get("Fin_Front_L_042");
         dorsal[2] = names.get("Fin_Front_R_046");
+        arms[0] = names.get("Arm_1_L_039");
+        arms[1] = names.get("Arm_1_R_044");
+        arms[2] = names.get("Arm_2_L_040");
+        arms[3] = names.get("Arm_2_R_045");
         local = new Matrix4f[bones];
         parent = new int[bones];
         pre = new Matrix4f[bones];
@@ -133,7 +138,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase;
         boolean free, whip;
     }
 
@@ -245,6 +250,14 @@ final class Mesh {
             local[dorsal[1]].scale(1.0F + 0.6F * m.fin);
             local[dorsal[2]].scale(1.0F + 0.6F * m.fin);
             forward();
+        }
+        if (m.armAmp > 0) {
+            // The small arms flutter, a little out of step with each other.
+            float left = m.armAmp * (float) Math.sin(m.armPhase), right = m.armAmp * (float) Math.sin(m.armPhase + 2.2F);
+            rotate(arms[0], left, 1, 0);
+            rotate(arms[1], right, 1, 0);
+            rotate(arms[2], left * 0.7F, 1, 0);
+            rotate(arms[3], right * 0.7F, 1, 0);
         }
         if (m.tuck > 0) {
             for (int[] leg : legs) rotate(leg[1], m.tuck * 0.9F, 1, 0);

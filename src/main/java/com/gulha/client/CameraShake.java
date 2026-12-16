@@ -37,7 +37,7 @@ public class CameraShake {
         if (held) {
             Gulha g = (Gulha) game.player.getVehicle();
             int length = Hold.length(g.kind());
-            if (g.action() == Gulha.HOLD && g.kind() < Hold.SPIT_SIDE && g.actionTicks > length - 14) {
+            if (g.action() == Gulha.HOLD && g.kind() != Hold.SLAM && g.kind() < Hold.SPIT_SIDE && g.actionTicks > length - 14) {
                 // Swallowed: first person, and the view darkens down the throat.
                 throat = Math.min(1.0F, (g.actionTicks - (length - 14)) / 14.0F);
                 if (game.options.getCameraType() != CameraType.FIRST_PERSON) game.options.setCameraType(CameraType.FIRST_PERSON);

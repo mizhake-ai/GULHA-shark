@@ -44,7 +44,7 @@ public class HeldPrey {
         if (kind == Hold.TOSS && time > 36 && time < 60) {
             at.y += 6.0F * Mth.sin((time - 36) / 24.0F * Mth.PI);
         }
-        float swallow = kind < Hold.SPIT_SIDE ? Mth.clamp((time - (Hold.length(kind) - 12)) / 12.0F, 0, 1) : 0;
+        float swallow = kind != Hold.SLAM && kind < Hold.SPIT_SIDE ? Mth.clamp((time - (Hold.length(kind) - 12)) / 12.0F, 0, 1) : 0;
         at.lerp(jaws[1], swallow);
         Vec3 wanted = g.getPosition(partial).add(at.x, at.y - prey.getBbHeight() * 0.5, at.z);
         Vec3 now = prey.getPosition(partial);

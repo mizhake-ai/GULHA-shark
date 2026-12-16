@@ -34,7 +34,7 @@ public class GulhaMod {
 
     public static final RegistryObject<EntityType<Gulha>> GULHA = ENTITIES.register("gulha",
             () -> EntityType.Builder.of(Gulha::new, MobCategory.MONSTER)
-                    .sized(4.5F, 7.5F).fireImmune().clientTrackingRange(12).build(ID + ":gulha"));
+                    .sized(4.5F, 7.5F).fireImmune().updateInterval(1).clientTrackingRange(12).build(ID + ":gulha"));
 
     public static final RegistryObject<Item> EGG = ITEMS.register("gulha_spawn_egg",
             () -> new ForgeSpawnEggItem(GULHA, 0x2b3038, 0xb5392c, new Item.Properties()));
