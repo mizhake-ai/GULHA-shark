@@ -27,6 +27,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha.png");
     /** About 18 blocks long and 8.5 tall. */
     private static final float SCALE = 1.85F;
+    private static final ResourceLocation SALIVA = new ResourceLocation(GulhaMod.ID, "textures/entity/saliva.png");
+    private static final ResourceLocation ACID = new ResourceLocation(GulhaMod.ID, "textures/entity/acid.png");
     private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
 
     public GulhaRenderer(EntityRendererProvider.Context context) {
@@ -62,7 +64,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         float aim = e.aim();
         float low = Math.max(-aim, 0), high = Math.max(aim, 0);
         m.pitch = -0.2F * run + 0.45F * aim;
-        m.jaw = run * (0.2F + 0.15F * bounce);
+        m.jaw = run * (0.2F + 0.15F * bounce) + (e.frenzy() ? 0.2F * run : 0);
         switch (e.action()) {
             case Gulha.HOLD -> {
                 int kind = e.kind();
@@ -80,6 +82,16 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                     m.jaw = Mth.lerp(sw, m.jaw, 1.1F);
                     m.lean += 0.35F * sw;
                     m.crouch *= 1 - sw;
+                    m.headBack = 0.45F * sw;
+                }
+                if (kind == Hold.TOSS) {
+                    // The head goes far back and the jaws open wide before the prey drops in.
+                    float tk = Mth.clamp((time - 44) / 8.0F, 0, 1);
+                    m.pitch = Mth.lerp(tk, m.pitch, 1.1F);
+                    m.jaw = Mth.lerp(tk, m.jaw, 1.15F);
+                    m.lean += 0.4F * tk;
+                    m.headBack = Math.max(m.headBack, 0.5F * tk);
+                    m.crouch *= 1 - tk;
                 }
             }
             case Gulha.TAIL -> {
@@ -107,7 +119,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                     m.jaw = 1.05F;
                     m.pitch = 0.8F;
                     m.lean = 1.25F * Mth.clamp(time / 6.0F, 0, 1);
-                    m.tuck = 0.6F;
+                    m.tuck = 0;
                 } else if (time < 22) {
                     float k = (time - 13) / 9.0F;
                     m.jaw = 1.05F * (1 - k * k);
@@ -126,7 +138,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.crouch = 0.5F;
                 m.jaw = time < 30 ? 0.15F : 0;
                 m.pitch = -0.2F;
-                m.tuck = 0.3F;
+                m.tuck = 0;
             }
             case Gulha.LAND -> {
                 float k = Mth.sin(Mth.clamp(time / 26.0F, 0, 1) * Mth.PI);
@@ -143,14 +155,28 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.crouch = 0.2F * k;
             }
             case Gulha.SCREECH -> {
-                // Gathers himself like a hunting cat before the charge.
-                float low0 = Mth.sin(Mth.clamp(time / 18.0F, 0, 1) * Mth.PI);
-                m.crouch = 0.6F * low0;
-                m.lean = -0.2F * low0;
-                float k = Mth.sin(Mth.clamp((time - 6) / 12.0F, 0, 1) * Mth.PI);
-                m.jaw = 0.55F * k;
-                m.pitch = 0.35F * k;
-                m.turn = 0.2F * Mth.sin(time * 0.25F) * k;
+                // Crouches, throws the head back and roars with the tongue lashing inside the mouth.
+                float k = Mth.sin(Mth.clamp((time - 2) / 30.0F, 0, 1) * Mth.PI);
+                m.crouch = 0.65F * k;
+                m.lean = -0.2F * k;
+                m.pitch = 0.45F * k;
+                m.jaw = 1.0F * k;
+                m.turn = 0.15F * Mth.sin(time * 0.25F) * k;
+                m.tongueAmp = 0.45F * k;
+                m.tonguePhase = time * 0.9F;
+            }
+            case Gulha.PEEK -> {
+                float k = Mth.sin(Mth.clamp(time / 50.0F, 0, 1) * Mth.PI);
+                m.turn = 0.9F * k;
+                m.pitch = -0.35F * k;
+                m.crouch = 0.35F * k;
+                m.jaw = 0.1F * k;
+            }
+            case Gulha.HEADBUTT -> {
+                float k = Mth.sin(Mth.clamp((time - 6) / 8.0F, 0, 1) * Mth.PI);
+                m.pitch = time < 6 ? 0.4F * time / 6.0F : -0.55F * k;
+                m.crouch = 0.4F * k;
+                m.lean = -0.25F * k;
             }
             case Gulha.SNIFF -> {
                 float k = Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI);
@@ -172,6 +198,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.crouch = 0.4F * down;
                 m.lean = -0.2F * down;
                 m.jaw = 0.25F * Math.abs(Mth.sin(time * 0.6F)) * k;
+                m.tongueAmp = 0.55F * k;
+                m.tonguePhase = time * 0.5F;
                 m.turn = 0.3F * Mth.sin(time * 0.9F) * Mth.clamp((24 - time) / 8.0F, 0, 1);
                 m.pitch = 0.45F * Mth.sin(Mth.clamp((time - 12) / 28.0F, 0, 1) * Mth.PI) - 0.4F * down;
             }
@@ -184,7 +212,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             m.lean = 0;
             m.free = true;
             m.lean = -0.2F;
-            m.tuck = 2.3F;
+            m.tuck = 0;
             m.sway = 0.16F;
             m.wave = 0.1F;
             m.swayPhase = (e.tickCount + partial) * 0.1F;
@@ -198,7 +226,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             // Slow, whole-body shark stroke with the legs folded back.
             m.free = true;
             m.lean = -0.2F;
-            m.tuck = 2.3F;
+            m.tuck = 0;
             m.sway = 0.2F;
             m.wave = 0.13F;
             m.swayPhase = (e.tickCount + partial) * 0.11F;
@@ -213,6 +241,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 mesh.mouthPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy),
                 mesh.throatPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy)});
 
+        if (e.action() == Gulha.BREATH) drawStream(e, stack, buffers, JAWS.get(e.getId())[0], partial);
         float roll = 0;
         if (e.action() == Gulha.FALLEN) {
             float t = e.actionTicks + partial;
@@ -259,8 +288,62 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                         .endVertex();
             }
         }
+        // Strings of saliva stretch between the teeth when the mouth opens wide.
+        VertexConsumer drool = buffers.getBuffer(RenderType.entityTranslucent(SALIVA));
+        float clock = e.tickCount + partial;
+        for (int i = 0; i < 5; i++) {
+            Vector3f top = mesh.strandTop(i), bottom = mesh.strandBottom(i);
+            float gap = top.distance(bottom);
+            float alpha = Mth.clamp((gap / mesh.strandRest(i) - 1.7F) / 1.0F, 0, 1);
+            if (alpha < 0.03F) continue;
+            Vector3f prev = new Vector3f(top);
+            for (int j = 1; j <= 6; j++) {
+                float u = j / 6.0F;
+                Vector3f p = new Vector3f(top).lerp(bottom, u);
+                p.y -= 0.05F * gap * Mth.sin(u * Mth.PI);
+                p.x += 0.03F * Mth.sin(clock * 0.25F + i * 1.7F + u * 4.0F) * Mth.sin(u * Mth.PI);
+                ribbon(drool, pose, normals, prev, p, 0.02F, 0.02F, 1, 0, 0, 0, 1, (int) (alpha * 200), light);
+                ribbon(drool, pose, normals, prev, p, 0.02F, 0.02F, 0, 0, 1, 0, 1, (int) (alpha * 200), light);
+                prev = p;
+            }
+        }
         stack.popPose();
         super.render(e, yaw, partial, stack, buffers, light);
+    }
+
+    private static void ribbon(VertexConsumer out, Matrix4f pose, Matrix3f normals, Vector3f a, Vector3f b,
+                               float wa, float wb, float ax, float ay, float az, float ua, float ub, int alpha, int light) {
+        float[][] corners = {
+                {a.x - ax * wa, a.y - ay * wa, a.z - az * wa, ua, 0}, {a.x + ax * wa, a.y + ay * wa, a.z + az * wa, ua, 1},
+                {b.x + ax * wb, b.y + ay * wb, b.z + az * wb, ub, 1}, {b.x - ax * wb, b.y - ay * wb, b.z - az * wb, ub, 0}};
+        for (float[] c : corners) {
+            out.vertex(pose, c[0], c[1], c[2]).color(255, 255, 255, Mth.clamp(alpha, 0, 255)).uv(c[3], c[4])
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(normals, 0, 1, 0).endVertex();
+        }
+    }
+
+    /** The toxic breath: a thick, glowing stream that arcs from the mouth to the ground. */
+    private void drawStream(Gulha e, PoseStack stack, MultiBufferSource buffers, Vector3f mouth, float partial) {
+        float range = e.breathRange(), drop = e.breathDrop();
+        if (range < 1) return;
+        float time = e.actionTicks + partial;
+        float front = Math.min(range, time * 1.6F);
+        float yaw = Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot) * Mth.DEG_TO_RAD;
+        float fx = -Mth.sin(yaw), fz = Mth.cos(yaw);
+        Matrix4f pose = stack.last().pose();
+        Matrix3f normals = stack.last().normal();
+        VertexConsumer out = buffers.getBuffer(RenderType.entityTranslucentEmissive(ACID));
+        float scroll = -(e.tickCount + partial) * 0.12F;
+        float tail = Math.max(0, front - 16);
+        for (float s = tail; s < front; s += 0.8F) {
+            float s2 = Math.min(front, s + 0.8F);
+            Vector3f a = new Vector3f(mouth.x + fx * s, mouth.y + drop * (s / range) * (s / range), mouth.z + fz * s);
+            Vector3f b = new Vector3f(mouth.x + fx * s2, mouth.y + drop * (s2 / range) * (s2 / range), mouth.z + fz * s2);
+            float wa = 0.45F + 0.5F * s / range, wb = 0.45F + 0.5F * s2 / range;
+            int alpha = (int) (240 * Mth.clamp((s - tail) / 5.0F + 0.25F, 0.25F, 1));
+            ribbon(out, pose, normals, a, b, wa, wb, fz, 0, -fx, s * 0.25F + scroll, s2 * 0.25F + scroll, alpha, 15728880);
+            ribbon(out, pose, normals, a, b, wa, wb, 0, 1, 0, s * 0.25F + scroll, s2 * 0.25F + scroll, alpha, 15728880);
+        }
     }
 
     @Override

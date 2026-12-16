@@ -28,6 +28,9 @@ final class Mesh {
     private final int[][] legs = new int[2][4];
     private final Matrix4f[] local;
     private final Vector3f lowerTeeth, upperTeeth;
+    private final Vector3f[] strandUp = new Vector3f[5], strandLow = new Vector3f[5];
+    private final float[] strandRest = new float[5];
+    private final int[] tongue = new int[5];
     final int[] parent, joints, triangles;
     final Matrix4f[] pre, inverseBind, global, skin;
     final float[] position, normal, uv, weights, outPosition, outNormal;
@@ -74,6 +77,7 @@ final class Mesh {
         arms[1] = names.get("Arm_1_R_044");
         arms[2] = names.get("Arm_2_L_040");
         arms[3] = names.get("Arm_2_R_045");
+        for (int i = 0; i < 5; i++) tongue[i] = names.get("Tongue_" + (i + 1) + "_0" + (26 + i));
         local = new Matrix4f[bones];
         parent = new int[bones];
         pre = new Matrix4f[bones];
@@ -90,6 +94,9 @@ final class Mesh {
         }
         lowerTeeth = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
         upperTeeth = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
+        for (int i = 0; i < 5; i++) strandUp[i] = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
+        for (int i = 0; i < 5; i++) strandLow[i] = new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
+        for (int i = 0; i < 5; i++) strandRest[i] = strandUp[i].distance(strandLow[i]);
         vertices = in.readInt();
         position = new float[vertices * 3];
         normal = new float[vertices * 3];
@@ -138,7 +145,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase;
         boolean free, whip;
     }
 
@@ -190,6 +197,11 @@ final class Mesh {
         }
     }
 
+    /** Saliva anchors: five points on the upper teeth and five on the lower, posed. */
+    Vector3f strandTop(int i) { return skin[head].transformPosition(new Vector3f(strandUp[i])); }
+    Vector3f strandBottom(int i) { return skin[jaw].transformPosition(new Vector3f(strandLow[i])); }
+    float strandRest(int i) { return strandRest[i]; }
+
     /** Point between both rows of teeth, in model units, after posing. */
     Vector3f mouthPoint() {
         Vector3f low = skin[jaw].transformPosition(new Vector3f(lowerTeeth));
@@ -231,10 +243,16 @@ final class Mesh {
         rotate(legs[1][0], -m.tuck, 1, 0);
         rotate(chest, m.pitch * 0.25F, 1, 0);
         rotate(neck, m.pitch * 0.35F, 1, 0);
-        rotate(head, m.pitch * 0.4F, 1, 0);
+        rotate(head, m.pitch * 0.4F + m.headBack, 1, 0);
         rotate(neck, m.turn * 0.4F, 0, 1);
         rotate(head, m.turn * 0.6F, 0, 1);
         rotate(jaw, -m.jaw, 1, 0);
+        if (m.tongueAmp > 0) {
+            for (int i = 0; i < 5; i++) {
+                rotate(tongue[i], m.tongueAmp * (float) Math.sin(m.tonguePhase - i * 0.8F), 0, 1);
+                rotate(tongue[i], m.tongueAmp * 0.5F * (float) Math.sin(m.tonguePhase * 0.7F - i * 0.6F), 1, 0);
+            }
+        }
         for (int i = 0; i < 4; i++) {
             rotate(tail[i], m.whip ? m.sway * (0.5F + 0.1F * i) : m.sway * (float) Math.sin(m.swayPhase - i * 0.8F), 0, 1);
         }

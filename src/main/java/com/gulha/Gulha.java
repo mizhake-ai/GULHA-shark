@@ -43,11 +43,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Gulha extends Monster {
-    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10, FALLEN = 11;
+    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10, FALLEN = 11, PEEK = 12, HEADBUTT = 13;
 
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> BURROW = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> FRENZY = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> BREATH_RANGE = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> BREATH_DROP = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> AIM = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
 
     /** Ticks since the current action began, counted on both sides. */
@@ -78,6 +81,8 @@ public class Gulha extends Monster {
     private int meal;
     private boolean leapAttack;
 
+    void showBar() { barTimer = 50; }
+
     void lunge() { lungeTicks = 8; }
     boolean lunging() { return lungeTicks > 0; }
 
@@ -102,7 +107,7 @@ public class Gulha extends Monster {
     }
 
     public static AttributeSupplier.Builder attributes() {
-        // 1024 is the vanilla cap; the 10,000 health system comes in a later phase.
+        // 1024 is the vanilla cap; damage is scaled in hurt() so it behaves as 10,000.
         return Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH, 1024.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.25)
@@ -133,10 +138,22 @@ public class Gulha extends Monster {
         entityData.define(KIND, 0);
         entityData.define(AIM, 0.0F);
         entityData.define(BURROW, false);
+        entityData.define(FRENZY, false);
+        entityData.define(BREATH_RANGE, 0.0F);
+        entityData.define(BREATH_DROP, 0.0F);
     }
 
     public int action() { return entityData.get(ACTION); }
     public int kind() { return entityData.get(KIND); }
+    public boolean frenzy() { return entityData.get(FRENZY); }
+    void setFrenzy(boolean on) { entityData.set(FRENZY, on); }
+    public float breathRange() { return entityData.get(BREATH_RANGE); }
+    public float breathDrop() { return entityData.get(BREATH_DROP); }
+    void diveFor(int ticks) {
+        burrowTimer = ticks;
+        dive();
+    }
+
     public boolean burrowed() { return entityData.get(BURROW); }
     public boolean leaping() { return leaping; }
 
@@ -192,6 +209,7 @@ public class Gulha extends Monster {
         if ((act == SCREECH || act == SNIFF) && getTarget() == null && actionTicks >= 60) act(NONE);
         if (act == STALK && getTarget() == null && actionTicks >= 90) act(NONE);
         if (act == FALLEN && actionTicks >= 68) act(NONE);
+        if (act == HEADBUTT && actionTicks >= 14) act(NONE);
         if (tickCount % 2 == 0 && !burrowed() && !leaping && (driveSpeed > 0 || getTarget() != null) && ForgeEventFactory.getMobGriefingEvent(level(), this)) {
             demolish();
         }
@@ -253,7 +271,7 @@ public class Gulha extends Monster {
         return pos.getY();
     }
 
-    private boolean canBurrow() {
+    boolean canBurrow() {
         BlockState under = level().getBlockState(getOnPos());
         return onGround() && !swimmingDeep() && (Resist.terrain(under) || under.is(BlockTags.DIRT) || under.is(Blocks.GRASS_BLOCK)
                 || under.is(BlockTags.SAND) || under.is(BlockTags.BASE_STONE_OVERWORLD));
@@ -522,7 +540,7 @@ public class Gulha extends Monster {
         noPhysics = false;
         setNoGravity(false);
         setDeltaMovement(Vec3.ZERO);
-        if (action() != HOLD) act(leapAttack ? FALLEN : LAND);
+        if (action() != HOLD) act(LAND);
         playSound(GulhaMod.STEP.get(), 2.0F, 0.5F);
         burst(60);
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(7, 1, 7))) {
@@ -719,6 +737,7 @@ public class Gulha extends Monster {
             }
         }
         if (rammed) {
+            if (action() == NONE) act(HEADBUTT);
             ramCooldown = 30;
             playSound(GulhaMod.STEP.get(), 2.0F, 0.6F);
         }
@@ -765,7 +784,7 @@ public class Gulha extends Monster {
 
     void digest() {
         toxin = Math.min(5, toxin + 1);
-        barTimer = 140;
+        barTimer = 50;
         playSound(GulhaMod.DIGEST.get(), 2.0F, 1.0F);
         burpIn = 60;
     }
@@ -822,11 +841,13 @@ public class Gulha extends Monster {
         double ux = dx / flat, uz = dz / flat;
         double groundY = server.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(from.x + ux * range), Mth.floor(from.z + uz * range));
         double drop = groundY - from.y;
+        entityData.set(BREATH_RANGE, (float) range);
+        entityData.set(BREATH_DROP, (float) drop);
         double front = Math.min(range, actionTicks * 1.6);
         for (double s = Math.max(0, front - 12); s <= front; s += 0.6) {
             double u = s / range;
             double px = from.x + ux * s, py = from.y + drop * u * u, pz = from.z + uz * s;
-            server.sendParticles(GREEN, px, py, pz, 4, 0.3, 0.3, 0.3, 0);
+            server.sendParticles(GREEN, px, py, pz, 1, 0.3, 0.3, 0.3, 0);
             if (random.nextInt(3) == 0) server.sendParticles(ParticleTypes.ITEM_SLIME, px, py, pz, 2, 0.3, 0.3, 0.3, 0.03);
         }
         if (front >= range * 0.9) {
@@ -851,7 +872,8 @@ public class Gulha extends Monster {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        boolean hit = super.hurt(source, amount);
+        // 1024 real points stand for 10,000: every blow counts for a tenth of its value.
+        boolean hit = super.hurt(source, amount * (1024.0F / 10000.0F));
         if (hit && !level().isClientSide && source.getEntity() instanceof LivingEntity attacker
                 && attacker != this && attacker.canBeSeenAsEnemy()
                 && (getTarget() == null || distanceToSqr(attacker) < distanceToSqr(getTarget()))) {
@@ -933,5 +955,5 @@ public class Gulha extends Monster {
     @Override protected SoundEvent getDeathSound() { return GulhaMod.ROAR.get(); }
     @Override protected float getSoundVolume() { return 1.6F; }
     @Override public boolean removeWhenFarAway(double distance) { return false; }
-    @Override public AABB getBoundingBoxForCulling() { return getBoundingBox().inflate(12.0); }
+    @Override public AABB getBoundingBoxForCulling() { return getBoundingBox().inflate(action() == BREATH ? 28.0 : 12.0); }
 }
