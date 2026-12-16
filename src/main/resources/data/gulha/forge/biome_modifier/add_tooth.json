@@ -1,0 +1,6 @@
+{
+ "type": "forge:add_features",
+ "biomes": "#minecraft:is_overworld",
+ "features": "gulha:tooth_patch",
+ "step": "vegetal_decoration"
+}

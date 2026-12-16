@@ -23,7 +23,9 @@ public class HeldPrey {
     public static void place(RenderLivingEvent.Pre<?, ?> event) {
         LivingEntity prey = event.getEntity();
         MobEffectInstance stun = prey.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
-        if (prey.getVehicle() == null && stun != null && stun.getAmplifier() >= 6) {
+        Long lying = Gulha.LYING.get(prey.getId());
+        boolean flat = lying != null && prey.level().getGameTime() - lying < 10;
+        if (prey.getVehicle() == null && ((stun != null && stun.getAmplifier() >= 6) || flat)) {
             boolean humanoid = prey instanceof net.minecraft.world.entity.player.Player
                     || prey instanceof net.minecraft.world.entity.monster.Zombie
                     || prey instanceof net.minecraft.world.entity.monster.AbstractSkeleton

@@ -17,5 +17,9 @@
  "subtitles.gulha.sweep": "Tail sweep",
  "subtitles.gulha.dig": "Earth rumbles",
  "subtitles.gulha.emerge": "GULHA bursts out",
- "subtitles.gulha.emerge_water": "GULHA bursts from the water"
+ "subtitles.gulha.emerge_water": "GULHA bursts from the water",
+ "subtitles.gulha.flute": "A bone flute plays",
+ "block.gulha.tooth_embedded": "Embedded Tooth",
+ "item.gulha.shark_tooth": "Shark Tooth",
+ "item.gulha.gulha_flute": "GULHA's Tooth Flute"
 }

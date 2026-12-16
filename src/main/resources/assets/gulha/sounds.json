@@ -97,5 +97,11 @@
   "sounds": [
    "gulha:emerge_water0"
   ]
+ },
+ "flute": {
+  "subtitle": "subtitles.gulha.flute",
+  "sounds": [
+   "gulha:flute0"
+  ]
  }
 }

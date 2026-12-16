@@ -30,6 +30,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -48,6 +49,9 @@ public class Gulha extends Monster {
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> BURROW = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> SLAMMED = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
+    /** Client side: entity id of the prey lying after a slam, and the game time it was last seen so. */
+    public static final java.util.Map<Integer, Long> LYING = new java.util.HashMap<>();
     private static final EntityDataAccessor<Boolean> FRENZY = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Float> BREATH_RANGE = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> BREATH_DROP = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.FLOAT);
@@ -64,6 +68,7 @@ public class Gulha extends Monster {
     float driveYaw;
     double driveSpeed;
     private int wanderTime, stuckTime, detourTime, detourSide = 1;
+    private boolean ambushReady;
     private int ramCooldown, burrowTimer, ambushTimer, lungeTicks, trapTimer, barTimer;
     private Vec3 trapSample = Vec3.ZERO;
     /** Client side: smoothed speed, to avoid stuttering between standing and walking poses. */
@@ -79,9 +84,20 @@ public class Gulha extends Monster {
     /** Ticks until he is hungry for passing animals again. */
     int fed;
     private int meal;
+    private boolean swimNext;
+    private Vec3 lastSeen;
+    private int searchTicks;
+    private java.util.UUID callPlayer;
     private boolean leapAttack;
 
     void showBar() { barTimer = 50; }
+
+    void callTo(Player player) { callPlayer = player.getUUID(); }
+
+    void setLastSeen(Vec3 where) {
+        lastSeen = where;
+        searchTicks = 1200;
+    }
 
     void lunge() { lungeTicks = 8; }
     boolean lunging() { return lungeTicks > 0; }
@@ -95,6 +111,7 @@ public class Gulha extends Monster {
         if (meal <= 0) {
             meal = 0;
             fed = 3600 + random.nextInt(2400);
+            swimNext = true;
         }
     }
     private int burpIn;
@@ -139,12 +156,14 @@ public class Gulha extends Monster {
         entityData.define(AIM, 0.0F);
         entityData.define(BURROW, false);
         entityData.define(FRENZY, false);
+        entityData.define(SLAMMED, 0);
         entityData.define(BREATH_RANGE, 0.0F);
         entityData.define(BREATH_DROP, 0.0F);
     }
 
     public int action() { return entityData.get(ACTION); }
     public int kind() { return entityData.get(KIND); }
+    void setSlammed(int id) { entityData.set(SLAMMED, id); }
     public boolean frenzy() { return entityData.get(FRENZY); }
     void setFrenzy(boolean on) { entityData.set(FRENZY, on); }
     public float breathRange() { return entityData.get(BREATH_RANGE); }
@@ -184,6 +203,7 @@ public class Gulha extends Monster {
         double dx = getX() - xo, dz = getZ() - zo;
         float moved = (float) Math.sqrt(dx * dx + dz * dz);
         if (level().isClientSide) {
+            if (entityData.get(SLAMMED) != 0) LYING.put(entityData.get(SLAMMED), level().getGameTime());
             gaitO = gait;
             smoothMoveO = smoothMove;
             smoothMove += (Math.min(moved, 0.6F) - smoothMove) * 0.25F;
@@ -295,11 +315,59 @@ public class Gulha extends Monster {
             }
             if (--burrowTimer <= 0) surface(false);
             // Towards the end of the swim he goes looking for prey to come up under.
-            if (burrowTimer < 500 && getTarget() == null && tickCount % 40 == 0) {
+            if ((burrowTimer < 500 || hungry()) && getTarget() == null && tickCount % 40 == 0) {
                 LivingEntity prey = nearestAnimal();
                 if (prey != null && (hungry() || random.nextBoolean())) setTarget(prey);
             }
             return;
+        }
+        // Called by the flute: walks towards the player, then goes for him.
+        if (callPlayer != null) {
+            Player caller = level().getPlayerByUUID(callPlayer);
+            if (caller == null) {
+                callPlayer = null;
+            } else {
+                double dx = caller.getX() - getX(), dz = caller.getZ() - getZ();
+                if (dx * dx + dz * dz < 35 * 35) {
+                    callPlayer = null;
+                    setTarget(caller);
+                    return;
+                }
+                driveYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
+                driveSpeed = 0.18;
+                wanderTime = 10;
+                return;
+            }
+        }
+        // Goes back to the last place where he noticed an intruder, and sniffs around there.
+        if (lastSeen != null && --searchTicks > 0) {
+            double dx = lastSeen.x - getX(), dz = lastSeen.z - getZ();
+            if (dx * dx + dz * dz < 100) {
+                lastSeen = null;
+                act(SNIFF);
+                playSound(GulhaMod.SNIFF.get(), 2.0F, 1.0F);
+                driveSpeed = 0;
+                wanderTime = 60;
+                return;
+            }
+            driveYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
+            driveSpeed = 0.18;
+            wanderTime = 10;
+            return;
+        }
+        lastSeen = null;
+        if (swimNext) {
+            // After a full meal: down into the ground or the water for a long swim.
+            swimNext = false;
+            phase = 2;
+            phaseTime = 3000 + random.nextInt(2400);
+            if (canBurrow() || swimmingDeep()) {
+                burrowTimer = phaseTime;
+                if (!swimmingDeep()) dive();
+                wanderTime = 40;
+                return;
+            }
+            phaseTime = 1;
         }
         if (--phaseTime <= 0) {
             // Walk about, watch and search, then a long swim underground or in water.
@@ -401,7 +469,7 @@ public class Gulha extends Monster {
         if (attack && target != null) {
             double dx = target.getX() - getX(), dz = target.getZ() - getZ();
             double dist = Math.sqrt(dx * dx + dz * dz);
-            double speed = Math.min(0.7, dist / 33.0);
+            double speed = Math.min(0.25, Math.max(0, dist - 2.5) / 30.0);
             if (dist > 0.01) {
                 hx = dx / dist * speed;
                 hz = dz / dist * speed;
@@ -444,11 +512,12 @@ public class Gulha extends Monster {
         double flat = Math.sqrt(dx * dx + dz * dz);
         if (flat > 30 || (water && target.isInWater())) {
             ambushTimer = 0;
+            ambushReady = false;
             return false;
         }
         ServerLevel server = (ServerLevel) level();
-        if (ambushTimer == 0) ambushTimer = 55;
-        ambushTimer--;
+        if (ambushTimer == 0 && !ambushReady) ambushTimer = 55;
+        if (ambushTimer > 0 && --ambushTimer == 0) ambushReady = true;
         // The earth jumps in the middle and less around it, on the spot where he is heading.
         double tx = target.getX(), tz = target.getZ();
         BlockState ground = server.getBlockState(BlockPos.containing(tx, target.getY() - 0.5, tz));
@@ -461,12 +530,12 @@ public class Gulha extends Monster {
             }
         }
         if (ambushTimer % 20 == 0) playSound(GulhaMod.DIG.get(), 2.0F, 0.8F);
-        if (ambushTimer <= 0 && flat < 14) {
-            ambushTimer = 0;
+        // After the warning he speeds up until he is right under the prey, and only then bursts out.
+        if (ambushReady && flat <= 3.4) {
+            ambushReady = false;
             surface(true);
             return true;
         }
-        if (ambushTimer < 0) ambushTimer = 0;
         return false;
     }
 
@@ -488,6 +557,7 @@ public class Gulha extends Monster {
             speed = 0.5;
             if (ambushStep(target, false)) return;
             if (ambushTimer > 0) speed = 0.15;
+            else if (ambushReady) speed = 0.45;
         }
         float yaw = Mth.approachDegrees(getYRot(), wanted, 6);
         setYRot(yaw);

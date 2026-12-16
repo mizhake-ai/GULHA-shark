@@ -1,6 +1,13 @@
 package com.gulha;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.event.AnvilUpdateEvent;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.BlockItem;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityMountEvent;
 import net.minecraft.world.entity.player.Player;
@@ -29,6 +36,7 @@ public class GulhaMod {
     public static final String ID = "gulha";
 
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
+    private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, ID);
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
     private static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, ID);
 
@@ -38,6 +46,14 @@ public class GulhaMod {
 
     public static final RegistryObject<Item> EGG = ITEMS.register("gulha_spawn_egg",
             () -> new ForgeSpawnEggItem(GULHA, 0x2b3038, 0xb5392c, new Item.Properties()));
+
+    public static final RegistryObject<Block> TOOTH_BLOCK = BLOCKS.register("tooth_embedded",
+            () -> new ToothBlock(BlockBehaviour.Properties.of().strength(0.4F).sound(SoundType.GRASS).noOcclusion().noCollission()));
+    public static final RegistryObject<Item> TOOTH_ITEM = ITEMS.register("tooth_embedded",
+            () -> new BlockItem(TOOTH_BLOCK.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SHARK_TOOTH = ITEMS.register("shark_tooth", () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> FLUTE = ITEMS.register("gulha_flute", () -> new FluteItem(new Item.Properties().stacksTo(1)));
+    public static final RegistryObject<SoundEvent> FLUTE_SOUND = sound("flute");
 
     public static final RegistryObject<SoundEvent> BREATH = sound("breath");
     public static final RegistryObject<SoundEvent> GROWL = sound("growl");
@@ -74,6 +90,15 @@ public class GulhaMod {
         }
     }
 
+    /** Anvil: shark tooth + shears = flute. The shears are used up. */
+    private static void onAnvil(AnvilUpdateEvent e) {
+        if (e.getLeft().is(SHARK_TOOTH.get()) && e.getRight().is(Items.SHEARS)) {
+            e.setOutput(new ItemStack(FLUTE.get()));
+            e.setCost(2);
+            e.setMaterialCost(1);
+        }
+    }
+
     /** Nobody sneaks out of his jaws. */
     private static void onDismount(EntityMountEvent e) {
         if (e.isDismounting() && !e.getLevel().isClientSide() && e.getEntityBeingMounted() instanceof Gulha g
@@ -86,13 +111,19 @@ public class GulhaMod {
     public GulhaMod() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTITIES.register(bus);
+        BLOCKS.register(bus);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onJoin);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onDismount);
+        MinecraftForge.EVENT_BUS.addListener(GulhaMod::onAnvil);
+        MinecraftForge.EVENT_BUS.addListener(Summons::tick);
         ITEMS.register(bus);
         SOUNDS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(GULHA.get(), Gulha.attributes().build()));
         bus.addListener((BuildCreativeModeTabContentsEvent e) -> {
             if (e.getTabKey() == CreativeModeTabs.SPAWN_EGGS) e.accept(EGG);
+            if (e.getTabKey() == CreativeModeTabs.NATURAL_BLOCKS) e.accept(TOOTH_ITEM);
+            if (e.getTabKey() == CreativeModeTabs.INGREDIENTS) e.accept(SHARK_TOOTH);
+            if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) e.accept(FLUTE);
         });
     }
 }

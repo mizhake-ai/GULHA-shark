@@ -20,3 +20,9 @@ No aparece en modo Pacífico.
 https://sketchfab.com/3d-models/megalodon-rex-wip3-animating-495d71bf2fbc4de0a5e3e25823589f11
 
 Antes de publicar el mod, añade aquí el autor y la licencia de cada sonido.
+
+## Flauta de invocación
+1. Busca un **Diente incrustado en el césped** (aparece sobre bloques de césped, poco común).
+2. Límpialo con **pala o pincel** (clic derecho) para obtener un **Diente de tiburón**.
+3. En el **yunque**: diente + tijeras (se gastan) = **Flauta Diente de GULHA**.
+4. Mantén el clic derecho hasta que termine la melodía: tiembla la tierra y GULHA aparece lejos, a tu espalda, caminando hacia ti.
