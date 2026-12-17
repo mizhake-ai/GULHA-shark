@@ -145,7 +145,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase, tongueOut, tongueTilt;
         boolean free, whip;
     }
 
@@ -247,6 +247,12 @@ final class Mesh {
         rotate(neck, m.turn * 0.4F, 0, 1);
         rotate(head, m.turn * 0.6F, 0, 1);
         rotate(jaw, -m.jaw, 1, 0);
+        if (m.tongueOut > 0) {
+            // Longer and raised: the tip comes out past the teeth.
+            local[tongue[0]].scale(1.0F + 1.6F * m.tongueOut);
+            forward();
+            rotate(tongue[0], m.tongueTilt * m.tongueOut, 1, 0);
+        }
         if (m.tongueAmp > 0) {
             for (int i = 0; i < 5; i++) {
                 rotate(tongue[i], m.tongueAmp * (float) Math.sin(m.tonguePhase - i * 0.8F), 0, 1);

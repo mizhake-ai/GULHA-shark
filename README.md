@@ -26,3 +26,6 @@ Antes de publicar el mod, añade aquí el autor y la licencia de cada sonido.
 2. Límpialo con **pala o pincel** (clic derecho) para obtener un **Diente de tiburón**.
 3. En el **yunque**: diente + tijeras (se gastan) = **Flauta Diente de GULHA**.
 4. Mantén el clic derecho hasta que termine la melodía: tiembla la tierra y GULHA aparece lejos, a tu espalda, caminando hacia ti.
+
+## Su día (se repite siempre)
+Comer (3–7 presas, hasta 3 min) → caminar y rastrear (2–4 min) → nadar bajo tierra o agua (3–6 min) → comer (empezando desde abajo) → ...

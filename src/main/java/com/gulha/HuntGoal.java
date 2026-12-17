@@ -123,7 +123,7 @@ class HuntGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return held != null || gulha.action() == Gulha.EAT || prey(gulha.getTarget());
+        return held != null || gulha.action() == Gulha.EAT || gulha.action() == Gulha.LICK || prey(gulha.getTarget());
     }
 
     @Override
@@ -237,6 +237,13 @@ class HuntGoal extends Goal {
             // snap() may have started a new scene.
             if (busy == 0 && held == null && gulha.action() == action) {
                 if (action == Gulha.SNIFF && lost > 0) gulha.setTarget(null);
+                if (action == Gulha.EAT && gulha.consumeLick()) {
+                    // After a few meals he cleans his teeth with the tongue, outside the mouth.
+                    busy = 70;
+                    gulha.setKind(gulha.lickKind());
+                    gulha.act(Gulha.LICK);
+                    return;
+                }
                 gulha.act(Gulha.NONE);
             }
             return;
@@ -296,6 +303,9 @@ class HuntGoal extends Goal {
                 cooldown = target instanceof Player ? 20 : 30;
                 gulha.act(Gulha.BITE);
             }
+        } else if (!gulha.burrowed() && gulha.canBurrow() && !gulha.swimmingDeep() && deepUnder(target)) {
+            // The prey is in a cave far below: he goes down through the rock after it.
+            gulha.diveFor(900);
         } else if (target instanceof Player && peekWait == 0 && distance > 5 && distance < 24 && !gulha.swimmingDeep()
                 && hidden(target)) {
             // The prey is hidden behind walls: he stops and looks for a way in, head tilted.
@@ -336,6 +346,12 @@ class HuntGoal extends Goal {
         gulha.getLookControl().setLookAt(target, 30, 30);
         if (watched > 100 || distance < 14 || gulha.getLastHurtByMob() == target) charge();
         return true;
+    }
+
+    /** The prey is deep under the surface (a cave, a mine). */
+    private boolean deepUnder(LivingEntity e) {
+        int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
+        return e instanceof Player && top - e.getY() > 8;
     }
 
     /** The prey is out of sight under a roof or in a cave. */

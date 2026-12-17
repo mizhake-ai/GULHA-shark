@@ -1,6 +1,13 @@
 package com.gulha;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.item.TooltipFlag;
+import java.util.List;
+import javax.annotation.Nullable;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -19,12 +26,24 @@ public class FluteItem extends Item {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
         if (!level.isClientSide) {
+            boolean exists = !((ServerLevel) level).getEntities(EntityTypeTest.forClass(Gulha.class), Entity::isAlive).isEmpty();
+            if (exists || Summons.busy()) {
+                player.displayClientMessage(Component.translatable("message.gulha.already"), true);
+                return InteractionResultHolder.fail(held);
+            }
             level.playSound(null, player.getX(), player.getY(), player.getZ(), GulhaMod.FLUTE_SOUND.get(),
                     SoundSource.PLAYERS, 2.0F, 1.0F);
         }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(player.getItemInHand(hand));
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tips, TooltipFlag flag) {
+        super.appendHoverText(stack, level, tips, flag);
+        tips.add(Component.literal("i_JACOB-Gulha").withStyle(net.minecraft.ChatFormatting.BLUE, net.minecraft.ChatFormatting.ITALIC));
     }
 
     @Override

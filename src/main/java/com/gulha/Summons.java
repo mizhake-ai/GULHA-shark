@@ -23,6 +23,10 @@ public final class Summons {
 
     private static final List<Pending> PENDING = new ArrayList<>();
 
+    static boolean busy() {
+        return !PENDING.isEmpty();
+    }
+
     static void schedule(ServerPlayer player) {
         Vec3 look = player.getLookAngle();
         double len = Math.sqrt(look.x * look.x + look.z * look.z);

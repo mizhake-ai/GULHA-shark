@@ -1,6 +1,14 @@
 package com.gulha;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import java.util.List;
+import javax.annotation.Nullable;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.ChatFormatting;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.SoundType;
@@ -36,6 +44,7 @@ public class GulhaMod {
     public static final String ID = "gulha";
 
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
+    private static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
     private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, ID);
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
     private static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, ID);
@@ -45,15 +54,28 @@ public class GulhaMod {
                     .sized(4.5F, 7.5F).fireImmune().updateInterval(1).clientTrackingRange(12).build(ID + ":gulha"));
 
     public static final RegistryObject<Item> EGG = ITEMS.register("gulha_spawn_egg",
-            () -> new ForgeSpawnEggItem(GULHA, 0x2b3038, 0xb5392c, new Item.Properties()));
+            () -> new TipEgg(GULHA, 0x2b3038, 0xb5392c, new Item.Properties()));
+
 
     public static final RegistryObject<Block> TOOTH_BLOCK = BLOCKS.register("tooth_embedded",
             () -> new ToothBlock(BlockBehaviour.Properties.of().strength(0.4F).sound(SoundType.GRASS).noOcclusion().noCollission()));
     public static final RegistryObject<Item> TOOTH_ITEM = ITEMS.register("tooth_embedded",
-            () -> new BlockItem(TOOTH_BLOCK.get(), new Item.Properties()));
-    public static final RegistryObject<Item> SHARK_TOOTH = ITEMS.register("shark_tooth", () -> new Item(new Item.Properties()));
+            () -> new TipBlockItem(TOOTH_BLOCK.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SHARK_TOOTH = ITEMS.register("shark_tooth", () -> new TipItem(new Item.Properties()));
     public static final RegistryObject<Item> FLUTE = ITEMS.register("gulha_flute", () -> new FluteItem(new Item.Properties().stacksTo(1)));
     public static final RegistryObject<SoundEvent> FLUTE_SOUND = sound("flute");
+
+    /** One creative tab with everything, its name in blue like the big mods. */
+    public static final RegistryObject<CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.gulha").withStyle(ChatFormatting.BLUE))
+            .icon(() -> new ItemStack(FLUTE.get()))
+            .displayItems((params, out) -> {
+                out.accept(EGG.get());
+                out.accept(FLUTE.get());
+                out.accept(SHARK_TOOTH.get());
+                out.accept(TOOTH_ITEM.get());
+            })
+            .build());
 
     public static final RegistryObject<SoundEvent> BREATH = sound("breath");
     public static final RegistryObject<SoundEvent> GROWL = sound("growl");
@@ -112,6 +134,7 @@ public class GulhaMod {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTITIES.register(bus);
         BLOCKS.register(bus);
+        TABS.register(bus);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onJoin);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onDismount);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onAnvil);
@@ -119,11 +142,5 @@ public class GulhaMod {
         ITEMS.register(bus);
         SOUNDS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(GULHA.get(), Gulha.attributes().build()));
-        bus.addListener((BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.SPAWN_EGGS) e.accept(EGG);
-            if (e.getTabKey() == CreativeModeTabs.NATURAL_BLOCKS) e.accept(TOOTH_ITEM);
-            if (e.getTabKey() == CreativeModeTabs.INGREDIENTS) e.accept(SHARK_TOOTH);
-            if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) e.accept(FLUTE);
-        });
     }
 }

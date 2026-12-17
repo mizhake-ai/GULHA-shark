@@ -165,6 +165,18 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.tongueAmp = 0.45F * k;
                 m.tonguePhase = time * 0.9F;
             }
+            case Gulha.LICK -> {
+                // Licks the upper teeth, or the lower ones the next time, sweeping the tongue from side to side outside the mouth.
+                float k = Mth.clamp(Mth.sin(time / 70.0F * Mth.PI) * 1.6F, 0, 1);
+                boolean upper = e.kind() == 0;
+                m.jaw = (upper ? 0.55F : 0.8F) * k;
+                m.pitch = (upper ? -0.1F : 0.2F) * k;
+                m.tongueOut = k;
+                m.tongueTilt = upper ? 0.75F : 0.3F;
+                m.tongueAmp = 0.5F * k;
+                m.tonguePhase = time * 0.4F;
+                m.crouch = 0.1F * k;
+            }
             case Gulha.SEARCH -> {
                 // Head sweeps to both sides, goes low, then rises, with a slow crouch.
                 m.turn = 0.9F * Mth.sin(time * 0.075F);
