@@ -185,11 +185,12 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.lean = -0.1F * m.crouch;
             }
             case Gulha.PEEK -> {
-                float k = Mth.sin(Mth.clamp(time / 50.0F, 0, 1) * Mth.PI);
-                m.turn = 0.9F * k;
-                m.pitch = -0.35F * k;
-                m.crouch = 0.35F * k;
-                m.jaw = 0.1F * k;
+                // Low, head turned sideways with one eye to the window, creeping a little closer.
+                float k = Mth.clamp(Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI) * 1.6F, 0, 1);
+                m.turn = (0.95F + 0.1F * Mth.sin(time * 0.15F)) * k;
+                m.pitch = -0.5F * k;
+                m.crouch = 0.55F * k;
+                m.lean = -0.15F * k;
             }
             case Gulha.HEADBUTT -> {
                 float k = Mth.sin(Mth.clamp((time - 6) / 8.0F, 0, 1) * Mth.PI);
