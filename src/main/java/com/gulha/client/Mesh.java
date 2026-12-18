@@ -31,6 +31,7 @@ final class Mesh {
     private final Vector3f[] strandUp = new Vector3f[5], strandLow = new Vector3f[5];
     private final float[] strandRest = new float[5];
     private final int[] tongue = new int[5];
+    private final Vector3f tongueAxis = new Vector3f(0, 0, -1);
     final int[] parent, joints, triangles;
     final Matrix4f[] pre, inverseBind, global, skin;
     final float[] position, normal, uv, weights, outPosition, outNormal;
@@ -115,6 +116,7 @@ final class Mesh {
         triangles = new int[in.readInt() * 3];
         eyeTriangles = in.readInt();
         for (int i = 0; i < triangles.length; i++) triangles[i] = in.readInt();
+        computeTongueAxis();
         for (int a = 0; a < 2; a++) {
             frames[a] = in.readInt();
             duration[a] = in.readFloat();
@@ -145,7 +147,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase, tongueOut, tongueTilt;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase, tongueOut, tongueTilt, tongueSweep, tongueCurl;
         boolean free, whip;
     }
 
@@ -212,6 +214,27 @@ final class Mesh {
         return global[neck].getTranslation(new Vector3f()).lerp(mouthPoint(), 0.35F);
     }
 
+    /** Scales a bone along one axis of its own only. */
+    private void stretch(int bone, float k) {
+        Vector3f a = tongueAxis;
+        float f = k - 1;
+        Matrix3f s = new Matrix3f(1 + f * a.x * a.x, f * a.x * a.y, f * a.x * a.z,
+                f * a.x * a.y, 1 + f * a.y * a.y, f * a.y * a.z,
+                f * a.x * a.z, f * a.y * a.z, 1 + f * a.z * a.z);
+        local[bone].mul(new Matrix4f().set(s));
+    }
+
+    /** The tongue's length direction, in the space of its first bone. */
+    private void computeTongueAxis() {
+        Matrix4f b0 = new Matrix4f(inverseBind[tongue[0]]).invert();
+        Matrix4f b1 = new Matrix4f(inverseBind[tongue[1]]).invert();
+        Vector3f dir = b1.getTranslation(new Vector3f()).sub(b0.getTranslation(new Vector3f()));
+        if (dir.lengthSquared() < 1.0E-8F) return;
+        dir.normalize();
+        new Matrix3f(b0).invert().transform(dir);
+        if (dir.lengthSquared() > 1.0E-8F) tongueAxis.set(dir).normalize();
+    }
+
     private boolean isLeg(int b) {
         for (int[] leg : legs) {
             for (int bone : leg) {
@@ -248,10 +271,12 @@ final class Mesh {
         rotate(head, m.turn * 0.6F, 0, 1);
         rotate(jaw, -m.jaw, 1, 0);
         if (m.tongueOut > 0) {
-            // Longer and raised: the tip comes out past the teeth.
-            local[tongue[0]].scale(1.0F + 1.6F * m.tongueOut);
+            // Longer (along its own axis, so it does not get fatter) and raised: the tip comes out past the teeth.
+            stretch(tongue[0], 1.0F + 1.8F * m.tongueOut);
             forward();
             rotate(tongue[0], m.tongueTilt * m.tongueOut, 1, 0);
+            rotate(tongue[0], m.tongueSweep, 0, 1);
+            for (int i = 2; i < 5; i++) rotate(tongue[i], m.tongueCurl * m.tongueOut, 1, 0);
         }
         if (m.tongueAmp > 0) {
             for (int i = 0; i < 5; i++) {

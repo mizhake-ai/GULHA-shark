@@ -1,6 +1,8 @@
 package com.gulha;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import java.util.List;
 import javax.annotation.Nullable;
@@ -112,6 +114,14 @@ public class GulhaMod {
         }
     }
 
+    /** Only one GULHA at a time: a second one (egg, command, flute) is not allowed in. */
+    private static void onGulhaJoin(EntityJoinLevelEvent e) {
+        if (e.getLevel().isClientSide() || !(e.getEntity() instanceof Gulha gulha)) return;
+        ServerLevel level = (ServerLevel) e.getLevel();
+        boolean other = !level.getEntities(EntityTypeTest.forClass(Gulha.class), g -> g != gulha && g.isAlive()).isEmpty();
+        if (other) e.setCanceled(true);
+    }
+
     /** Anvil: shark tooth + shears = flute. The shears are used up. */
     private static void onAnvil(AnvilUpdateEvent e) {
         if (e.getLeft().is(SHARK_TOOTH.get()) && e.getRight().is(Items.SHEARS)) {
@@ -138,6 +148,7 @@ public class GulhaMod {
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onJoin);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onDismount);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onAnvil);
+        MinecraftForge.EVENT_BUS.addListener(GulhaMod::onGulhaJoin);
         MinecraftForge.EVENT_BUS.addListener(Summons::tick);
         ITEMS.register(bus);
         SOUNDS.register(bus);

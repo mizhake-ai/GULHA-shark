@@ -82,6 +82,7 @@ public class Gulha extends Monster {
     private int cruiseTime;
     private float cruiseRate;
     private double emergeTop;
+    private int leapTicks;
     private int weaveTime, lookTime;
     private float weaveDir = 1, headYaw;
     private double leapVy, leapX, leapZ;
@@ -106,7 +107,7 @@ public class Gulha extends Monster {
 
     void setLastSeen(Vec3 where) {
         lastSeen = where;
-        searchTicks = 1200;
+        searchTicks = 400;
     }
 
     void lunge() { lungeTicks = 8; }
@@ -380,7 +381,7 @@ public class Gulha extends Monster {
         // Goes back to the last place where he noticed an intruder, and sniffs around there.
         if (lastSeen != null && !burrowed() && --searchTicks > 0) {
             double dx = lastSeen.x - getX(), dz = lastSeen.z - getZ();
-            if (dx * dx + dz * dz < 100) {
+            if (dx * dx + dz * dz < 100 || stuckTime > 30) {
                 lastSeen = null;
                 act(SEARCH);
                 driveSpeed = 0;
@@ -555,6 +556,7 @@ public class Gulha extends Monster {
         emergeTop = inCave ? getY() + 1.0 : groundTop();
         boolean water = level().getFluidState(BlockPos.containing(getX(), emergeTop - 1, getZ())).is(FluidTags.WATER);
         leapAttack = attack;
+        leapTicks = 0;
         smashAbove();
         entityData.set(BURROW, false);
         leaping = true;
@@ -705,6 +707,15 @@ public class Gulha extends Monster {
     /** The jump out of the ground, and the fall. */
     private void leapTravel() {
         LivingEntity target = getTarget();
+        if (++leapTicks > 100) {
+            // Stuck in rock: he goes back to swimming through it and comes out somewhere else.
+            leaping = false;
+            noPhysics = true;
+            act(NONE);
+            dive();
+            burrowTimer = 80;
+            return;
+        }
         double top = emergeTop;
         // Inside rock he passes through it; once his body is in the open (or a cave) he is solid again.
         noPhysics = leapVy > 0 && !level().noCollision(this);
@@ -909,7 +920,14 @@ public class Gulha extends Monster {
                     BlockState state = level().getBlockState(pos);
                     if (state.isAir() || !state.getFluidState().isEmpty()) continue;
                     boolean leaves = state.is(BlockTags.LEAVES);
-                    if (!leaves && state.getCollisionShape(level(), pos).isEmpty()) continue;
+                    if (!leaves && state.getCollisionShape(level(), pos).isEmpty()) {
+                        // Plants, sugar cane, bamboo, torches: trampled flat.
+                        if (state.getDestroySpeed(level(), pos) == 0.0F && ahead >= 0 && ahead <= 4 && side >= -2 && side <= 2) {
+                            level().destroyBlock(pos, false, this);
+                            budget--;
+                        }
+                        continue;
+                    }
                     int needed = Resist.hits(state, level(), pos);
                     if (needed < 0) continue;
                     boolean terrain = Resist.terrain(state);
@@ -1163,7 +1181,7 @@ public class Gulha extends Monster {
 
     @Override protected void playStepSound(BlockPos pos, BlockState state) { }
     @Override protected SoundEvent getAmbientSound() { return random.nextBoolean() ? GulhaMod.BREATH.get() : GulhaMod.GROWL.get(); }
-    @Override public int getAmbientSoundInterval() { return 200; }
+    @Override public int getAmbientSoundInterval() { return 400; }
     @Override protected SoundEvent getHurtSound(DamageSource source) { return GulhaMod.HURT.get(); }
     @Override protected SoundEvent getDeathSound() { return GulhaMod.ROAR.get(); }
     @Override protected float getSoundVolume() { return 1.6F; }

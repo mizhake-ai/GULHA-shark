@@ -166,16 +166,19 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.tonguePhase = time * 0.9F;
             }
             case Gulha.LICK -> {
-                // Licks the upper teeth, or the lower ones the next time, sweeping the tongue from side to side outside the mouth.
-                float k = Mth.clamp(Mth.sin(time / 70.0F * Mth.PI) * 1.6F, 0, 1);
+                // The tongue comes out of the mouth, travels along the outside of the teeth from the right
+                // to the left and back to where it started, and goes in again. Up for the upper row, down for the lower.
+                float t = Mth.clamp(time / 70.0F, 0, 1);
                 boolean upper = e.kind() == 0;
-                m.jaw = (upper ? 0.55F : 0.8F) * k;
-                m.pitch = (upper ? -0.1F : 0.2F) * k;
-                m.tongueOut = k;
-                m.tongueTilt = upper ? 0.75F : 0.3F;
-                m.tongueAmp = 0.5F * k;
-                m.tonguePhase = time * 0.4F;
-                m.crouch = 0.1F * k;
+                float out = Mth.clamp(Math.min(t / 0.16F, (1 - t) / 0.16F), 0, 1);
+                float phase = Mth.clamp((t - 0.16F) / 0.68F, 0, 1);
+                m.jaw = (upper ? 0.5F : 0.75F) * out;
+                m.pitch = (upper ? -0.05F : 0.15F) * out;
+                m.tongueOut = out;
+                m.tongueTilt = upper ? 0.55F : 0.1F;
+                m.tongueCurl = upper ? 0.0F : -0.9F;
+                m.tongueSweep = -0.55F * Mth.cos(phase * Mth.TWO_PI) * out;
+                m.crouch = 0.08F * out;
             }
             case Gulha.SEARCH -> {
                 // Head sweeps to both sides, goes low, then rises, with a slow crouch.
@@ -187,7 +190,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             case Gulha.PEEK -> {
                 // Low, head turned sideways with one eye to the window, creeping a little closer.
                 float k = Mth.clamp(Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI) * 1.6F, 0, 1);
-                m.turn = (0.95F + 0.1F * Mth.sin(time * 0.15F)) * k;
+                m.turn = (1.2F + 0.1F * Mth.sin(time * 0.15F)) * k;
                 m.pitch = -0.5F * k;
                 m.crouch = 0.55F * k;
                 m.lean = -0.15F * k;

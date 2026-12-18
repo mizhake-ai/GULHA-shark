@@ -42,7 +42,7 @@ class HuntGoal extends Goal {
     private float sweepYaw;
     private LivingEntity slamPrey;
     private Vec3 slamFwd = Vec3.ZERO, samplePos = Vec3.ZERO;
-    private int slamTick, bounces, pinned, lungeWait, peekWait;
+    private int slamTick, bounces, pinned, lungeWait, peekWait, stalkPhase;
     // Searching a shelter: find the openings, go to one, look in with one eye.
     private boolean inspecting;
     private int inspectStage, inspectTries, inspectTimer, inspectWait;
@@ -66,9 +66,10 @@ class HuntGoal extends Goal {
     /** Every creature in range is found. A player can hide by sneaking or keeping still out of sight. */
     private boolean senses(LivingEntity e) {
         double d = gulha.distanceTo(e);
+        // The player is found inside a sphere around him: in front, behind, above or below.
+        // Once he is after the prey he follows it much farther.
+        if (e instanceof Player) return d <= (e == gulha.getTarget() ? RANGE : e.isCrouching() ? 16 : 48);
         if (d > RANGE) return false;
-        // The player is always found inside the sphere: in front, behind, above or below.
-        if (e instanceof Player) return true;
         if (gulha.hungry() || d < 40 || (e.isInWater() && d < 60)) return true;
         if (e.isCrouching()) return false;
         Vec3 before = heard.get(e.getUUID());
@@ -89,6 +90,9 @@ class HuntGoal extends Goal {
     /** Prey inside a cave far below, or high up where he cannot reach, is not worth chasing. */
     private boolean reachable(LivingEntity e) {
         if (e instanceof Player) return true;
+        int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
+        // Things in caves are not his hunting ground: he only goes down there after the player.
+        if (top - e.getY() > 6) return false;
         double dy = e.getY() - gulha.getY();
         double base = gulha.burrowed() ? 8.0 : gulha.swimmingDeep() ? 7.8 : 0.0;
         return dy + base > -7 && dy + base < 12;
@@ -178,6 +182,7 @@ class HuntGoal extends Goal {
         gulha.setSlammed(0);
         hiddenCatch = false;
         inspecting = false;
+        stalkPhase = 0;
         gulha.setFrenzy(false);
         gulha.act(Gulha.NONE);
         gulha.resetAim();
@@ -233,7 +238,8 @@ class HuntGoal extends Goal {
             gulha.driveSpeed = 0;
             if (action == Gulha.PEEK && busy == 0) peekDone(target);
             if (action == Gulha.PEEK && window != null) {
-                turnTo((float) (Math.toDegrees(Math.atan2(window.getZ() + 0.5 - gulha.getZ(), window.getX() + 0.5 - gulha.getX())) - 90));
+                // Side-on to the wall, head turned to the opening: one eye at the window.
+                turnTo((float) (Math.toDegrees(Math.atan2(window.getZ() + 0.5 - gulha.getZ(), window.getX() + 0.5 - gulha.getX())) - 90) + 90);
             } else if (target != null && action != Gulha.SNIFF && action != Gulha.TAIL) {
                 face(target);
             }
@@ -325,11 +331,7 @@ class HuntGoal extends Goal {
         } else if (target instanceof Player && !inspecting && !hiddenCatch && inspectWait == 0 && distance < 45
                 && !gulha.swimmingDeep() && hidden(target)) {
             // The prey is hiding in a building: he goes to look for a way in, and to see if it is there.
-            inspecting = true;
-            inspectStage = 0;
-            inspectTries = 0;
-            triedWindows.clear();
-            gulha.driveSpeed = 0;
+            beginInspection();
         } else if (distance > 22 && gulha.canBurrow() && !gulha.swimmingDeep() && gulha.getRandom().nextInt(160) == 0) {
             // Sometimes he chases from under the ground and bursts out with his jaws open.
             gulha.diveFor(900);
@@ -350,12 +352,19 @@ class HuntGoal extends Goal {
     /** Creeps closer and watches. Returns false once the charge has started. */
     private boolean stalk(LivingEntity target) {
         if (!prey(target) || gulha.distanceTo(target) > RANGE) return false;
-        float yaw = yawTo(target);
-        gulha.driveYaw = yaw;
         double distance = gulha.distanceTo(target);
+        if (target instanceof Player && !hiddenCatch && inspectWait == 0 && distance < 45 && hidden(target)) {
+            // He was creeping up on the player, who has gone into a building: he searches it instead.
+            gulha.act(Gulha.NONE);
+            beginInspection();
+            return false;
+        }
+        gulha.driveYaw = yawTo(target);
         if (distance > 28) {
+            // Far away he creeps closer, low and silent.
             gulha.driveSpeed = 0.08;
         } else {
+            // Closer he stops and watches, then runs.
             gulha.driveSpeed = 0;
             face(target);
             watched++;
@@ -365,221 +374,12 @@ class HuntGoal extends Goal {
         return true;
     }
 
-    private void turnTo(float yaw) {
-        float turned = Mth.approachDegrees(gulha.getYRot(), yaw, 7);
-        gulha.setYRot(turned);
-        gulha.yBodyRot = turned;
-        gulha.setYHeadRot(turned);
-    }
-
-    private static boolean barrier(BlockState s) {
-        return s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES);
-    }
-
-    private boolean touchesWall(Level level, BlockPos bp) {
-        for (Direction d : Direction.Plane.HORIZONTAL) {
-            BlockPos n = bp.relative(d);
-            BlockState s = level.getBlockState(n);
-            if (!s.isAir() && s.isSolidRender(level, n)) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Windows, doorways and doors of the building around the player: looks out from the player's eye in many
-     * directions, and wherever the view gets out of the building it takes the last cell that touches a wall.
-     * Returns the one closest to him that he has not tried yet.
-     */
-    private BlockPos bestOpening(LivingEntity target) {
-        Level level = gulha.level();
-        Vec3 eye = target.getEyePosition();
-        BlockPos best = null;
-        double bestDist = 40 * 40;
-        for (int yawStep = 0; yawStep < 36; yawStep++) {
-            for (int pitchStep = -1; pitchStep <= 1; pitchStep++) {
-                double yaw = Math.toRadians(yawStep * 10), pitch = Math.toRadians(pitchStep * 18);
-                Vec3 dir = new Vec3(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch));
-                BlockPos edge = null;
-                boolean escaped = true;
-                for (double t = 0.7; t <= 26; t += 0.5) {
-                    BlockPos bp = BlockPos.containing(eye.add(dir.scale(t)));
-                    BlockState s = level.getBlockState(bp);
-                    if (!s.isAir() && s.isSolidRender(level, bp)) {
-                        escaped = false;
-                        break;
-                    }
-                    if (touchesWall(level, bp)) edge = bp;
-                }
-                if (!escaped || edge == null || triedWindows.contains(edge)) continue;
-                if (edge.getY() > gulha.getY() + 9) continue;
-                double d = edge.distToCenterSqr(gulha.getX(), gulha.getY(), gulha.getZ());
-                if (d < bestDist) {
-                    best = edge;
-                    bestDist = d;
-                }
-            }
-        }
-        return best;
-    }
-
-    /** True if nothing opaque lies between the two points (glass and bars do not count). */
-    private boolean clearBetween(Vec3 from, Vec3 to) {
-        Vec3 d = to.subtract(from);
-        double len = d.length();
-        if (len < 0.1) return true;
-        Vec3 step = d.scale(0.5 / len), p = from;
-        for (double t = 0; t < len; t += 0.5) {
-            BlockPos bp = BlockPos.containing(p);
-            BlockState s = gulha.level().getBlockState(bp);
-            if (!s.isAir() && (s.isSolidRender(gulha.level(), bp) || barrier(s))) return false;
-            p = p.add(step);
-        }
-        return true;
-    }
-
-    private Vec3 outside(LivingEntity target, double distance) {
-        Vec3 out = new Vec3(window.getX() + 0.5 - target.getX(), 0, window.getZ() + 0.5 - target.getZ());
-        out = out.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : out.normalize();
-        return new Vec3(window.getX() + 0.5 + out.x * distance, window.getY() + 0.5, window.getZ() + 0.5 + out.z * distance);
-    }
-
-    /** Walks to an opening, smashes it if it is a door, then looks in. Returns true while it owns the tick. */
-    private boolean inspectStep(LivingEntity target) {
-        if (gulha.hasLineOfSight(target) || !hidden(target)) {
-            // He can see the prey (or it left the building): no more searching, he charges.
-            inspecting = false;
-            return false;
-        }
-        switch (inspectStage) {
-            case 0 -> {
-                window = bestOpening(target);
-                if (window == null) {
-                    giveUp(target);
-                    return true;
-                }
-                triedWindows.add(window);
-                Vec3 spot = outside(target, 4.5);
-                stand = new Vec3(spot.x, gulha.getY(), spot.z);
-                inspectStage = 1;
-                inspectTimer = 500;
-            }
-            case 1 -> {
-                double dx = stand.x - gulha.getX(), dz = stand.z - gulha.getZ();
-                if (dx * dx + dz * dz < 9 || --inspectTimer <= 0) {
-                    gulha.driveSpeed = 0;
-                    inspectStage = 2;
-                    return true;
-                }
-                gulha.driveYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
-                gulha.driveSpeed = 0.2;
-            }
-            default -> {
-                // At the window: if it is a door, one blow takes it out; then he looks in with one eye.
-                gulha.driveSpeed = 0;
-                BlockState s = gulha.level().getBlockState(window);
-                if (barrier(s)) {
-                    gulha.level().destroyBlock(window, true, gulha);
-                    gulha.playSound(GulhaMod.STEP.get(), 2.0F, 0.6F);
-                }
-                busy = 60;
-                gulha.act(Gulha.PEEK);
-                inspectStage = 3;
-            }
-        }
-        return true;
-    }
-
-    /** The look is over: did he see the prey through the opening? */
-    private void peekDone(LivingEntity target) {
-        if (!inspecting || !prey(target)) return;
-        Vec3 eye = outside(target, 0.8);
-        if (clearBetween(eye, target.getEyePosition())) {
-            // Seen: he roars and breaks in.
-            inspecting = false;
-            hiddenCatch = true;
-            gulha.playSound(GulhaMod.SCREECH.get(), 3.5F, 0.8F);
-        } else if (++inspectTries < 3) {
-            inspectStage = 0;
-        } else {
-            giveUp(target);
-        }
-    }
-
-    /** Nothing seen: he goes away, and comes back later to the place where he lost it. */
-    private void giveUp(LivingEntity target) {
-        inspecting = false;
-        inspectWait = 600;
-        ignored.put(target.getUUID(), gulha.tickCount + 900);
-        gulha.setLastSeen(target.position());
-        gulha.setTarget(null);
-    }
-
-    /** The prey is deep under the surface (a cave, a mine). */
-    private boolean deepUnder(LivingEntity e) {
-        int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
-        return e instanceof Player && top - e.getY() > 8;
-    }
-
-    /** The prey is out of sight under a roof or in a cave. */
-    private boolean hidden(LivingEntity e) {
-        if (gulha.hasLineOfSight(e)) return false;
-        int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
-        return top > e.getY() + 2.5;
-    }
-
-    /** First opaque block, door, trapdoor or gate between his eye and the prey; null when he can see it. */
-    private BlockPos wallOnSight(LivingEntity e) {
-        Vec3 from = gulha.mouth(6.0, 6.0, 0), to = e.getEyePosition();
-        Vec3 d = to.subtract(from);
-        double len = d.length();
-        if (len < 0.1) return null;
-        Vec3 step = d.scale(0.5 / len), p = from;
-        for (double t = 0; t < len; t += 0.5) {
-            BlockPos bp = BlockPos.containing(p);
-            BlockState s = gulha.level().getBlockState(bp);
-            if (s.isSolidRender(gulha.level(), bp) || s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES)) return bp;
-            p = p.add(step);
-        }
-        return null;
-    }
-
-    /** After looking in: if he sees the prey he charges the building; if not, he goes away and comes back later. */
-    private void finishPeek(LivingEntity target) {
-        if (!prey(target)) return;
-        BlockPos wall = null;
-        for (int i = 0; i < 4; i++) {
-            wall = wallOnSight(target);
-            if (wall == null) break;
-            BlockState s = gulha.level().getBlockState(wall);
-            if (s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES)) {
-                // Smashes the door to be able to look in.
-                gulha.level().destroyBlock(wall, true, gulha);
-            } else {
-                break;
-            }
-        }
-        if (wall == null) {
-            hiddenCatch = true;
-            gulha.playSound(GulhaMod.SCREECH.get(), 3.5F, 0.8F);
-        } else {
-            ignored.put(target.getUUID(), gulha.tickCount + 900);
-            gulha.setLastSeen(target.position());
-            gulha.setTarget(null);
-        }
-    }
-
-    /** Direction (yaw) to the middle of the enemies close to his legs. */
-    private float crowdYaw() {
-        double x = 0, z = 0;
-        int n = 0;
-        for (LivingEntity e : gulha.level().getEntitiesOfClass(LivingEntity.class, gulha.getBoundingBox().inflate(9, 1, 9),
-                v -> prey(v) && (v instanceof Enemy || v == gulha.getTarget()))) {
-            x += e.getX() - gulha.getX();
-            z += e.getZ() - gulha.getZ();
-            n++;
-        }
-        if (n == 0) return gulha.getYRot();
-        return (float) (Math.toDegrees(Math.atan2(z, x)) - 90);
+    private void beginInspection() {
+        inspecting = true;
+        inspectStage = 0;
+        inspectTries = 0;
+        triedWindows.clear();
+        gulha.driveSpeed = 0;
     }
 
     /** How many possible enemies are around his legs. */
