@@ -23,5 +23,7 @@
  "message.gulha.already": "GULHA already roams this world.",
  "block.gulha.tooth_embedded": "Embedded Tooth",
  "item.gulha.shark_tooth": "Shark Tooth",
- "item.gulha.gulha_flute": "GULHA's Tooth Flute"
+ "item.gulha.gulha_flute": "GULHA's Tooth Flute",
+ "entity.gulha.gulha_baby": "GULHA (baby)",
+ "item.gulha.gulha_baby_spawn_egg": "GULHA Baby Spawn Egg"
 }

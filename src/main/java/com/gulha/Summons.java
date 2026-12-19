@@ -69,7 +69,7 @@ public final class Summons {
             double x = player.getX() + p.dx() * dist, z = player.getZ() + p.dz() * dist;
             if (!level.hasChunkAt(BlockPos.containing(x, 64, z))) continue;
             double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth_floor(x), Mth_floor(z));
-            Gulha gulha = GulhaMod.GULHA.get().create(level);
+            Gulha gulha = GulhaMod.BABY.get().create(level);
             if (gulha == null) return;
             float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - z, player.getX() - x)) - 90);
             gulha.moveTo(x, y, z, yaw, 0);

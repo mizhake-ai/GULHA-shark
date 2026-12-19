@@ -25,8 +25,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     /** Mouth and throat of each GULHA, relative to its position, as last drawn. */
     static final Map<Integer, Vector3f[]> JAWS = new HashMap<>();
     private static final ResourceLocation TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha.png");
+    private static final ResourceLocation BABY_TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha_baby.png");
     /** About 18 blocks long and 8.5 tall. */
-    private static final float SCALE = 1.85F;
     private static final ResourceLocation SALIVA = new ResourceLocation(GulhaMod.ID, "textures/entity/saliva.png");
     private static final ResourceLocation ACID = new ResourceLocation(GulhaMod.ID, "textures/entity/acid.png");
     private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
@@ -39,6 +39,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     @Override
     public void render(Gulha e, float yaw, float partial, PoseStack stack, MultiBufferSource buffers, int light) {
         Mesh mesh = Mesh.get();
+        final float scale = 1.85F * e.sz();
+        shadowRadius = 3.8F * e.sz();
         if (e.burrowed()) {
             light = LevelRenderer.getLightColor(e.level(), BlockPos.containing(e.getX(), e.getY() + 7.5, e.getZ()));
         }
@@ -261,8 +263,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
 
         float turnBy = (180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD;
         JAWS.put(e.getId(), new Vector3f[]{
-                mesh.mouthPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy),
-                mesh.throatPoint().sub(0, mesh.minY, 0).mul(SCALE).rotateY(turnBy)});
+                mesh.mouthPoint().sub(0, mesh.minY, 0).mul(scale).rotateY(turnBy),
+                mesh.throatPoint().sub(0, mesh.minY, 0).mul(scale).rotateY(turnBy)});
 
         if (e.action() == Gulha.BREATH) drawStream(e, stack, buffers, JAWS.get(e.getId())[0], partial);
         float roll = 0;
@@ -277,11 +279,11 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             stack.translate(0, 2.0F * Mth.sin(roll * Mth.DEG_TO_RAD), 0);
             stack.mulPose(Axis.ZP.rotationDegrees(roll));
         }
-        stack.scale(SCALE, SCALE, SCALE);
+        stack.scale(scale, scale, scale);
         stack.translate(0, -mesh.minY, 0);
         Matrix4f pose = stack.last().pose();
         Matrix3f normals = stack.last().normal();
-        VertexConsumer out = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
+        VertexConsumer out = buffers.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(e)));
         int overlay = OverlayTexture.pack(OverlayTexture.u(0), OverlayTexture.v(e.hurtTime > 0 || e.deathTime > 0));
         int[] t = mesh.triangles;
         for (int i = 0; i < t.length; i += 3) {
@@ -299,7 +301,8 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         }
         // Glowing eyes, visible in the dark.
         VertexConsumer glow = buffers.getBuffer(RenderType.eyes(EYES));
-        for (int i = t.length - mesh.eyeTriangles * 3; i < t.length; i += 3) {
+        // The baby has ordinary eyes, no red glow.
+        for (int i = e.baby ? t.length : t.length - mesh.eyeTriangles * 3; i < t.length; i += 3) {
             for (int c = 0; c < 4; c++) {
                 int v = t[i + Math.min(c, 2)];
                 glow.vertex(pose, mesh.outPosition[v * 3], mesh.outPosition[v * 3 + 1], mesh.outPosition[v * 3 + 2])
@@ -371,6 +374,6 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
 
     @Override
     public ResourceLocation getTextureLocation(Gulha e) {
-        return TEXTURE;
+        return e.baby ? BABY_TEXTURE : TEXTURE;
     }
 }

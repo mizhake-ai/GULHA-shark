@@ -23,5 +23,7 @@
  "message.gulha.already": "GULHA ya recorre este mundo.",
  "block.gulha.tooth_embedded": "Diente incrustado en el césped",
  "item.gulha.shark_tooth": "Diente de tiburón",
- "item.gulha.gulha_flute": "Flauta Diente de GULHA"
+ "item.gulha.gulha_flute": "Flauta Diente de GULHA",
+ "entity.gulha.gulha_baby": "GULHA (cría)",
+ "item.gulha.gulha_baby_spawn_egg": "Huevo generador de cría de GULHA"
 }

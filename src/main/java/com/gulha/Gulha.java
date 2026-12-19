@@ -141,17 +141,31 @@ public class Gulha extends Monster {
     private final ServerBossEvent breathBar = new ServerBossEvent(Component.translatable("bossbar.gulha.breath"),
             BossEvent.BossBarColor.GREEN, BossEvent.BossBarOverlay.NOTCHED_10);
 
+    /** The baby is half the size of the original GULHA; the mother is about four blocks bigger than it. */
+    public final boolean baby;
+
     public Gulha(EntityType<? extends Gulha> type, Level level) {
         super(type, level);
-        setMaxUpStep(2.0F);
+        baby = type == GulhaMod.BABY.get();
+        setMaxUpStep(2.0F * sz());
     }
 
-    public static AttributeSupplier.Builder attributes() {
-        // 1024 is the vanilla cap; damage is scaled in hurt() so it behaves as 10,000.
+    /** Size compared with the original (1.0 = scale 1.85 of the model). */
+    public float sz() {
+        return baby ? 0.5F : 1.216F;
+    }
+
+    /** Food heals the baby much less than the mother. */
+    void nourish(float amount) {
+        heal(amount * (baby ? 0.4F : 1.0F));
+    }
+
+    public static AttributeSupplier.Builder attributes(boolean baby) {
+        // 1024 is the vanilla cap; damage is scaled in hurt() so it behaves as 10,000. The baby has a plain 500.
         return Monster.createMonsterAttributes()
-                .add(Attributes.MAX_HEALTH, 1024.0)
+                .add(Attributes.MAX_HEALTH, baby ? 500.0 : 1024.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.25)
-                .add(Attributes.ATTACK_DAMAGE, 40.0)
+                .add(Attributes.ATTACK_DAMAGE, baby ? 30.0 : 40.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0)
                 .add(Attributes.FOLLOW_RANGE, 100.0);
     }
@@ -307,11 +321,11 @@ public class Gulha extends Monster {
 
     /** Deep enough to swim: there is water at chest height. */
     public boolean swimmingDeep() {
-        return level().getFluidState(BlockPos.containing(getX(), getY() + 3.0, getZ())).is(FluidTags.WATER);
+        return level().getFluidState(BlockPos.containing(getX(), getY() + 3.0 * sz(), getZ())).is(FluidTags.WATER);
     }
 
     private double waterSurface() {
-        BlockPos.MutableBlockPos pos = BlockPos.containing(getX(), getY() + 3.0, getZ()).mutable();
+        BlockPos.MutableBlockPos pos = BlockPos.containing(getX(), getY() + 3.0 * sz(), getZ()).mutable();
         for (int i = 0; i < 60 && level().getFluidState(pos).is(FluidTags.WATER); i++) pos.move(0, 1, 0);
         return pos.getY();
     }
@@ -538,7 +552,7 @@ public class Gulha extends Monster {
     /** Bursts out of the ground or the water. {@code attack}: higher jump, towards the prey. */
     void surface(boolean attack) {
         LivingEntity target = getTarget();
-        double vy = attack ? 1.6 : 1.3;
+        double vy = (attack ? 1.6 : 1.3) * Math.sqrt(sz());
         double hx = 0, hz = 0;
         if (attack && target != null) {
             double dx = target.getX() - getX(), dz = target.getZ() - getZ();
@@ -658,7 +672,7 @@ public class Gulha extends Monster {
         }
         double speed = 0.22;
         float wanted;
-        double wantedY = top - 7.9;
+        double wantedY = top - 7.9 * sz();
         if (target == null) {
             cruise();
             wanted = getYRot();
@@ -854,7 +868,7 @@ public class Gulha extends Monster {
         double vy;
         if (water) {
             double surface = waterSurface();
-            double depth = surface - 7.8;
+            double depth = surface - 7.8 * sz();
             LivingEntity target = getTarget();
             if (target != null && target.isInWater()) depth = Math.min(depth, target.getY() - 5.0);
             if (target != null && ambushStep(target, true)) return;
@@ -906,14 +920,15 @@ public class Gulha extends Monster {
         double fx = -Mth.sin(angle), fz = Mth.cos(angle);
         BlockState low = level().getBlockState(BlockPos.containing(getX() + fx * 3, getY() + 0.5, getZ() + fz * 3));
         // Climbs natural ground, but does not walk up onto buildings.
-        setMaxUpStep(low.isAir() || Resist.terrain(low) ? 2.0F : 1.0F);
+        setMaxUpStep((low.isAir() || Resist.terrain(low) ? 2.0F : 1.0F) * sz());
         boolean trapped = stuckTime >= 20;
         boolean ram = getTarget() != null && ramCooldown == 0;
         int toughLeft = 2, flying = 10, budget = 160;
         boolean rammed = false;
-        for (int up = 0; up <= 10; up++) {
-            for (int ahead = -1; ahead <= 7; ahead++) {
-                for (int side = -3; side <= 3; side++) {
+        int upMax = Math.max(4, Math.round(10 * sz())), aheadMax = Math.max(3, Math.round(7 * sz())), sideMax = Math.max(2, Math.round(3 * sz()));
+        for (int up = 0; up <= upMax; up++) {
+            for (int ahead = -1; ahead <= aheadMax; ahead++) {
+                for (int side = -sideMax; side <= sideMax; side++) {
                     if (budget <= 0) break;
                     BlockPos pos = BlockPos.containing(getX() + fx * ahead - fz * side,
                             getY() + up + 0.1, getZ() + fz * ahead + fx * side);
@@ -1000,7 +1015,8 @@ public class Gulha extends Monster {
     public Vec3 mouth(double ahead, double up, double left) {
         float angle = yBodyRot * Mth.DEG_TO_RAD;
         double fx = -Mth.sin(angle), fz = Mth.cos(angle);
-        return new Vec3(getX() + fx * ahead + fz * left, getY() + up, getZ() + fz * ahead - fx * left);
+        double k = sz();
+        return new Vec3(getX() + fx * ahead * k + fz * left * k, getY() + up * k, getZ() + fz * ahead * k - fx * left * k);
     }
 
     @Override
@@ -1104,7 +1120,7 @@ public class Gulha extends Monster {
     @Override
     public boolean hurt(DamageSource source, float amount) {
         // 1024 real points stand for 10,000: every blow counts for a tenth of its value.
-        boolean hit = super.hurt(source, amount * (1024.0F / 10000.0F));
+        boolean hit = super.hurt(source, baby ? amount : amount * (1024.0F / 10000.0F));
         if (hit && !level().isClientSide && source.getEntity() instanceof LivingEntity attacker
                 && attacker != this && attacker.canBeSeenAsEnemy()
                 && (getTarget() == null || distanceToSqr(attacker) < distanceToSqr(getTarget()))) {

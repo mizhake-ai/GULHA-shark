@@ -53,10 +53,17 @@ public class GulhaMod {
 
     public static final RegistryObject<EntityType<Gulha>> GULHA = ENTITIES.register("gulha",
             () -> EntityType.Builder.of(Gulha::new, MobCategory.MONSTER)
-                    .sized(4.5F, 7.5F).fireImmune().updateInterval(1).clientTrackingRange(12).build(ID + ":gulha"));
+                    .sized(5.4F, 9.0F).fireImmune().updateInterval(1).clientTrackingRange(12).build(ID + ":gulha"));
+
+    /** The baby: half the size, 500 life, no fire protection. The flute calls this one. */
+    public static final RegistryObject<EntityType<Gulha>> BABY = ENTITIES.register("gulha_baby",
+            () -> EntityType.Builder.of(Gulha::new, MobCategory.MONSTER)
+                    .sized(2.6F, 4.4F).updateInterval(1).clientTrackingRange(10).build(ID + ":gulha_baby"));
 
     public static final RegistryObject<Item> EGG = ITEMS.register("gulha_spawn_egg",
             () -> new TipEgg(GULHA, 0x2b3038, 0xb5392c, new Item.Properties()));
+    public static final RegistryObject<Item> EGG_BABY = ITEMS.register("gulha_baby_spawn_egg",
+            () -> new TipEgg(BABY, 0x6f7f8c, 0xd9c8a8, new Item.Properties()));
 
 
     public static final RegistryObject<Block> TOOTH_BLOCK = BLOCKS.register("tooth_embedded",
@@ -73,6 +80,7 @@ public class GulhaMod {
             .icon(() -> new ItemStack(FLUTE.get()))
             .displayItems((params, out) -> {
                 out.accept(EGG.get());
+                out.accept(EGG_BABY.get());
                 out.accept(FLUTE.get());
                 out.accept(SHARK_TOOTH.get());
                 out.accept(TOOTH_ITEM.get());
@@ -118,7 +126,7 @@ public class GulhaMod {
     private static void onGulhaJoin(EntityJoinLevelEvent e) {
         if (e.getLevel().isClientSide() || !(e.getEntity() instanceof Gulha gulha)) return;
         ServerLevel level = (ServerLevel) e.getLevel();
-        boolean other = !level.getEntities(EntityTypeTest.forClass(Gulha.class), g -> g != gulha && g.isAlive()).isEmpty();
+        boolean other = !level.getEntities(EntityTypeTest.forClass(Gulha.class), g -> g != gulha && g.isAlive() && g.baby == gulha.baby).isEmpty();
         if (other) e.setCanceled(true);
     }
 
@@ -152,6 +160,9 @@ public class GulhaMod {
         MinecraftForge.EVENT_BUS.addListener(Summons::tick);
         ITEMS.register(bus);
         SOUNDS.register(bus);
-        bus.addListener((EntityAttributeCreationEvent e) -> e.put(GULHA.get(), Gulha.attributes().build()));
+        bus.addListener((EntityAttributeCreationEvent e) -> {
+            e.put(GULHA.get(), Gulha.attributes(false).build());
+            e.put(BABY.get(), Gulha.attributes(true).build());
+        });
     }
 }

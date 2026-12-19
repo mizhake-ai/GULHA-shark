@@ -28,7 +28,7 @@ public class FluteItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
         if (!level.isClientSide) {
-            boolean exists = !((ServerLevel) level).getEntities(EntityTypeTest.forClass(Gulha.class), Entity::isAlive).isEmpty();
+            boolean exists = !((ServerLevel) level).getEntities(EntityTypeTest.forClass(Gulha.class), g -> g.isAlive() && g.baby).isEmpty();
             if (exists || Summons.busy()) {
                 player.displayClientMessage(Component.translatable("message.gulha.already"), true);
                 return InteractionResultHolder.fail(held);

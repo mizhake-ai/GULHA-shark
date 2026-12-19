@@ -95,7 +95,8 @@ class HuntGoal extends Goal {
         if (top - e.getY() > 6) return false;
         double dy = e.getY() - gulha.getY();
         double base = gulha.burrowed() ? 8.0 : gulha.swimmingDeep() ? 7.8 : 0.0;
-        return dy + base > -7 && dy + base < 12;
+        double k = gulha.sz();
+        return dy + base > -7 * k && dy + base < 12 * k;
     }
 
     private void scan() {
@@ -382,6 +383,184 @@ class HuntGoal extends Goal {
         gulha.driveSpeed = 0;
     }
 
+    /** Direction (yaw) to the middle of the enemies close to his legs. */
+    private float crowdYaw() {
+        double x = 0, z = 0;
+        int n = 0;
+        for (LivingEntity e : gulha.level().getEntitiesOfClass(LivingEntity.class, gulha.getBoundingBox().inflate(9, 1, 9),
+                v -> prey(v) && (v instanceof Enemy || v == gulha.getTarget()))) {
+            x += e.getX() - gulha.getX();
+            z += e.getZ() - gulha.getZ();
+            n++;
+        }
+        if (n == 0) return gulha.getYRot();
+        return (float) (Math.toDegrees(Math.atan2(z, x)) - 90);
+    }
+
+    /** The prey is out of sight under a roof or in a cave. */
+    private boolean hidden(LivingEntity e) {
+        if (gulha.hasLineOfSight(e)) return false;
+        int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
+        return top > e.getY() + 2.5;
+    }
+
+    /** The prey is deep under the surface (a cave, a mine). */
+    private boolean deepUnder(LivingEntity e) {
+        int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
+        return e instanceof Player && top - e.getY() > 8;
+    }
+
+    private void turnTo(float yaw) {
+        float turned = Mth.approachDegrees(gulha.getYRot(), yaw, 7);
+        gulha.setYRot(turned);
+        gulha.yBodyRot = turned;
+        gulha.setYHeadRot(turned);
+    }
+
+    private static boolean barrier(BlockState s) {
+        return s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.FENCE_GATES);
+    }
+
+    private boolean touchesWall(Level level, BlockPos bp) {
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockPos n = bp.relative(d);
+            BlockState s = level.getBlockState(n);
+            if (!s.isAir() && s.isSolidRender(level, n)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Windows, doorways and doors of the building around the player: looks out from the player's eye in many
+     * directions, and wherever the view gets out of the building it takes the last cell that touches a wall.
+     * Returns the one closest to him that he has not tried yet.
+     */
+    private BlockPos bestOpening(LivingEntity target) {
+        Level level = gulha.level();
+        Vec3 eye = target.getEyePosition();
+        BlockPos best = null;
+        double bestDist = 40 * 40;
+        for (int yawStep = 0; yawStep < 36; yawStep++) {
+            for (int pitchStep = -1; pitchStep <= 1; pitchStep++) {
+                double yaw = Math.toRadians(yawStep * 10), pitch = Math.toRadians(pitchStep * 18);
+                Vec3 dir = new Vec3(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch));
+                BlockPos edge = null;
+                boolean escaped = true;
+                for (double t = 0.7; t <= 26; t += 0.5) {
+                    BlockPos bp = BlockPos.containing(eye.add(dir.scale(t)));
+                    BlockState s = level.getBlockState(bp);
+                    if (!s.isAir() && s.isSolidRender(level, bp)) {
+                        escaped = false;
+                        break;
+                    }
+                    if (touchesWall(level, bp)) edge = bp;
+                }
+                if (!escaped || edge == null || triedWindows.contains(edge)) continue;
+                if (edge.getY() > gulha.getY() + 9) continue;
+                double d = edge.distToCenterSqr(gulha.getX(), gulha.getY(), gulha.getZ());
+                if (d < bestDist) {
+                    best = edge;
+                    bestDist = d;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** True if nothing opaque lies between the two points (glass and bars do not count). */
+    private boolean clearBetween(Vec3 from, Vec3 to) {
+        Vec3 d = to.subtract(from);
+        double len = d.length();
+        if (len < 0.1) return true;
+        Vec3 step = d.scale(0.5 / len), p = from;
+        for (double t = 0; t < len; t += 0.5) {
+            BlockPos bp = BlockPos.containing(p);
+            BlockState s = gulha.level().getBlockState(bp);
+            if (!s.isAir() && (s.isSolidRender(gulha.level(), bp) || barrier(s))) return false;
+            p = p.add(step);
+        }
+        return true;
+    }
+
+    private Vec3 outside(LivingEntity target, double distance) {
+        Vec3 out = new Vec3(window.getX() + 0.5 - target.getX(), 0, window.getZ() + 0.5 - target.getZ());
+        out = out.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : out.normalize();
+        return new Vec3(window.getX() + 0.5 + out.x * distance, window.getY() + 0.5, window.getZ() + 0.5 + out.z * distance);
+    }
+
+    /** Walks to an opening, smashes it if it is a door, then looks in. Returns true while it owns the tick. */
+    private boolean inspectStep(LivingEntity target) {
+        if (gulha.hasLineOfSight(target) || !hidden(target)) {
+            // He can see the prey: no more searching, he charges.
+            inspecting = false;
+            hiddenCatch = true;
+            return false;
+        }
+        switch (inspectStage) {
+            case 0 -> {
+                window = bestOpening(target);
+                if (window == null) {
+                    giveUp(target);
+                    return true;
+                }
+                triedWindows.add(window);
+                Vec3 spot = outside(target, 4.5);
+                stand = new Vec3(spot.x, gulha.getY(), spot.z);
+                inspectStage = 1;
+                inspectTimer = 500;
+            }
+            case 1 -> {
+                double dx = stand.x - gulha.getX(), dz = stand.z - gulha.getZ();
+                if (dx * dx + dz * dz < 9 || --inspectTimer <= 0) {
+                    gulha.driveSpeed = 0;
+                    inspectStage = 2;
+                    return true;
+                }
+                gulha.driveYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
+                gulha.driveSpeed = 0.2;
+            }
+            default -> {
+                // At the window: if it is a door, one blow takes it out; then he looks in with one eye.
+                gulha.driveSpeed = 0;
+                BlockState s = gulha.level().getBlockState(window);
+                if (barrier(s)) {
+                    gulha.level().destroyBlock(window, true, gulha);
+                    gulha.playSound(GulhaMod.STEP.get(), 2.0F, 0.6F);
+                }
+                busy = 60;
+                gulha.act(Gulha.PEEK);
+                inspectStage = 3;
+            }
+        }
+        return true;
+    }
+
+    /** The look is over: did he see the prey through the opening? */
+    private void peekDone(LivingEntity target) {
+        if (!inspecting || !prey(target)) return;
+        Vec3 eye = outside(target, 0.8);
+        if (clearBetween(eye, target.getEyePosition())) {
+            // Seen: he roars and breaks in.
+            inspecting = false;
+            hiddenCatch = true;
+            gulha.playSound(GulhaMod.SCREECH.get(), 3.5F, 0.8F);
+        } else if (++inspectTries < 3) {
+            inspectStage = 0;
+        } else {
+            giveUp(target);
+        }
+    }
+
+    /** Nothing seen: he goes away, and comes back later to the place where he lost it. */
+    private void giveUp(LivingEntity target) {
+        inspecting = false;
+        inspectWait = 600;
+        ignored.put(target.getUUID(), gulha.tickCount + 900);
+        gulha.setLastSeen(target.position());
+        gulha.setTarget(null);
+    }
+
+
     /** How many possible enemies are around his legs. */
     private int crowd() {
         return gulha.level().getEntitiesOfClass(LivingEntity.class, gulha.getBoundingBox().inflate(5, 1, 5),
@@ -391,9 +570,10 @@ class HuntGoal extends Goal {
     /** Reach from the air: higher and lower than on foot. */
     private boolean inJaws(LivingEntity target) {
         double dx = target.getX() - gulha.getX(), dz = target.getZ() - gulha.getZ();
-        double reach = 9.0 + target.getBbWidth() / 2;
+        double k = gulha.sz();
+        double reach = 9.0 * k + target.getBbWidth() / 2;
         double dy = target.getY() - gulha.getY();
-        return dx * dx + dz * dz <= reach * reach && dy > -9 && dy < 17;
+        return dx * dx + dz * dz <= reach * reach && dy > -9 * k && dy < 17 * k;
     }
 
     private float yawTo(LivingEntity target) {
@@ -402,9 +582,10 @@ class HuntGoal extends Goal {
 
     private boolean inReach(LivingEntity target, double extra) {
         double dx = target.getX() - gulha.getX(), dz = target.getZ() - gulha.getZ();
-        double reach = 7.5 + target.getBbWidth() / 2 + extra;
+        double k = gulha.sz();
+        double reach = 7.5 * k + target.getBbWidth() / 2 + extra;
         double dy = target.getY() - gulha.getY();
-        return dx * dx + dz * dz <= reach * reach && dy > -5 && dy < 11;
+        return dx * dx + dz * dz <= reach * reach && dy > -5 * k && dy < 11 * k;
     }
 
     /** Turns the heavy body step by step; true once the prey is in front. */
@@ -436,12 +617,12 @@ class HuntGoal extends Goal {
             busy = 0;
         } else if (player) {
             target.hurt(gulha.damageSources().indirectMagic(gulha, gulha), bite);
-            gulha.heal(bite * 0.15F);
+            gulha.nourish(bite * 0.15F);
         } else {
             // Big prey, bosses included: bitten again and again, weakened, and his own life grows from theirs.
             float before = target.getHealth();
             gulha.doHurtTarget(target);
-            gulha.heal(Math.max(0, before - target.getHealth()) * 0.15F);
+            gulha.nourish(Math.max(0, before - target.getHealth()) * 0.15F);
             if (tooBig) {
                 target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 2), gulha);
                 target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1), gulha);
@@ -496,10 +677,10 @@ class HuntGoal extends Goal {
         if (!(food instanceof Player) && !food.isAlive()) food.discard();
         gulha.ate(value);
         if (food instanceof Zombie) {
-            gulha.heal(value * 1.0F);
+            gulha.nourish(value * 1.0F);
             gulha.digest();
         } else {
-            gulha.heal(value * 2.05F);
+            gulha.nourish(value * 2.05F);
         }
         gulha.playSound(GulhaMod.SWALLOW.get(), 2.5F, 0.9F);
         busy = 30;
