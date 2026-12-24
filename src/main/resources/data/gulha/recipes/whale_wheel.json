@@ -1,0 +1,20 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "III",
+  "IBI",
+  "III"
+ ],
+ "key": {
+  "I": {
+   "item": "minecraft:salmon"
+  },
+  "B": {
+   "item": "minecraft:bone"
+  }
+ },
+ "result": {
+  "item": "gulha:whale_wheel"
+ }
+}

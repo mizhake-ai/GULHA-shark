@@ -1,6 +1,15 @@
 package com.gulha;
 
 import net.minecraft.core.BlockPos;
+import java.util.UUID;
+import java.util.Optional;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
 import org.joml.Vector3f;
@@ -30,6 +39,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -45,11 +55,16 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Gulha extends Monster {
-    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10, FALLEN = 11, PEEK = 12, HEADBUTT = 13, SEARCH = 14, LICK = 15;
+    public static final int NONE = 0, SCREECH = 1, SNIFF = 2, BITE = 3, EAT = 4, HOLD = 5, BREATH = 6, TAIL = 7, STALK = 8, LEAP = 9, LAND = 10, FALLEN = 11, PEEK = 12, HEADBUTT = 13, SEARCH = 14, LICK = 15, ROAR = 16;
+    /** Length of the roar sound, in ticks. */
+    public static final int ROAR_TICKS = 130;
 
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> BURROW = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Optional<UUID>> OWNER = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.OPTIONAL_UUID);
+    private static final EntityDataAccessor<Integer> TAME_SYNC = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> SADDLED = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> SLAMMED = SynchedEntityData.defineId(Gulha.class, EntityDataSerializers.INT);
     /** Client side: entity id of the prey lying after a slam, and the game time it was last seen so. */
     public static final java.util.Map<Integer, Long> LYING = new java.util.HashMap<>();
@@ -82,6 +97,15 @@ public class Gulha extends Monster {
     private int cruiseTime;
     private float cruiseRate;
     private double emergeTop;
+    /** Client only: how far each foot is moved to reach the ground, smoothed. */
+    public float footL, footR;
+    private int waterStay, grabbedTicks, sunk;
+    private boolean wasDeep, sonarNext;
+    private float landRate;
+    /** Family: the mother hunts whoever killed the baby; the baby runs when badly hurt and can be tamed. */
+    private UUID revenge, tamer;
+    private int tameLeft, foodMask, foodMemory, grace, fleeTicks, lavaCooldown;
+    private boolean foodAround, lavaSlap;
     private int leapTicks;
     private int weaveTime, lookTime;
     private float weaveDir = 1, headYaw;
@@ -194,6 +218,9 @@ public class Gulha extends Monster {
         entityData.define(BURROW, false);
         entityData.define(FRENZY, false);
         entityData.define(SLAMMED, 0);
+        entityData.define(OWNER, Optional.empty());
+        entityData.define(TAME_SYNC, 0);
+        entityData.define(SADDLED, false);
         entityData.define(BREATH_RANGE, 0.0F);
         entityData.define(BREATH_DROP, 0.0F);
     }
@@ -209,6 +236,17 @@ public class Gulha extends Monster {
         burrowTimer = ticks;
         dive();
     }
+
+    public UUID ownerId() { return entityData.get(OWNER).orElse(null); }
+    public boolean tamed() { return entityData.get(OWNER).isPresent(); }
+    /** Ticks of taming left, synced about once a second, for the clock on the screen. */
+    public int tameLeftSync() { return entityData.get(TAME_SYNC); }
+    public boolean saddled() { return entityData.get(SADDLED); }
+    public boolean isFleeing() { return fleeTicks > 0; }
+    public boolean isRidden() { return getControllingPassenger() != null; }
+    public boolean foodAround() { return foodAround; }
+    public boolean ignoresPlayers() { return grace > 0; }
+    public UUID revengeId() { return revenge; }
 
     public boolean burrowed() { return entityData.get(BURROW); }
     public boolean leaping() { return leaping; }
@@ -256,6 +294,7 @@ public class Gulha extends Monster {
         if (barTimer > 0) barTimer--;
         trapCheck();
         brainTick();
+        familyTick();
         breathBar.setProgress(toxin / 5.0F);
         breathBar.setVisible(toxin > 0 && barTimer > 0);
         if (burpIn > 0 && --burpIn == 0) burp();
@@ -269,6 +308,11 @@ public class Gulha extends Monster {
         if (act == HEADBUTT && actionTicks >= 14) act(NONE);
         if (act == SEARCH && getTarget() == null && actionTicks >= 100) act(NONE);
         if (act == LICK && actionTicks >= 72) act(NONE);
+        if (act == ROAR && getTarget() == null && actionTicks >= ROAR_TICKS) act(NONE);
+        if (act == TAIL && lavaSlap && actionTicks >= 26) {
+            act(NONE);
+            lavaSlap = false;
+        }
         if (tickCount % 2 == 0 && !burrowed() && !leaping && (driveSpeed > 0 || getTarget() != null) && ForgeEventFactory.getMobGriefingEvent(level(), this)) {
             demolish();
         }
@@ -319,6 +363,270 @@ public class Gulha extends Monster {
         trapSample = position();
     }
 
+    // ------------------------------------------------------------------ family, taming, riding
+
+    private int foodBit(ItemStack stack) {
+        Item it = stack.getItem();
+        return it == GulhaMod.KING_BOAR_CHOP.get() ? 1 : it == GulhaMod.WHALE_WHEEL.get() ? 2 : it == GulhaMod.OSTRICH_CUTLET.get() ? 4 : 0;
+    }
+
+    private ItemEntity findFood(double range) {
+        ItemEntity best = null;
+        for (ItemEntity item : level().getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(range, 8, range),
+                i -> foodBit(i.getItem()) != 0)) {
+            if (best == null || distanceToSqr(item) < distanceToSqr(best)) best = item;
+        }
+        return best;
+    }
+
+    private void munch() {
+        playSound(SoundEvents.GENERIC_EAT, 1.5F, 0.8F);
+        ((ServerLevel) level()).sendParticles(ParticleTypes.HEART, getX(), getY() + 2.0 * sz(), getZ(), 5, 1.0, 0.5, 1.0, 0);
+    }
+
+    private void tameBy(UUID player) {
+        entityData.set(OWNER, Optional.of(player));
+        tameLeft = 72000;
+        entityData.set(TAME_SYNC, tameLeft);
+        foodMask = 0;
+        setTarget(null);
+        playSound(SoundEvents.PLAYER_LEVELUP, 1.5F, 0.7F);
+        ((ServerLevel) level()).sendParticles(ParticleTypes.HEART, getX(), getY() + 2.0 * sz(), getZ(), 25, 1.5, 1.0, 1.5, 0);
+    }
+
+    /** The hour is over: it is wild again, and leaves the player alone for a minute. */
+    private void release() {
+        entityData.set(OWNER, Optional.empty());
+        entityData.set(TAME_SYNC, 0);
+        grace = 1200;
+        ejectPassengers();
+        if (saddled()) {
+            spawnAtLocation(Items.SADDLE);
+            entityData.set(SADDLED, false);
+        }
+        playSound(GulhaMod.GROWL.get(), 1.5F, 1.0F);
+    }
+
+    /** The baby eats the special food that is dropped near it; all three together tame it for an hour. */
+    private void eatTreats(boolean tameNow) {
+        for (ItemEntity item : level().getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0 * sz() + 1.0, 2.0, 3.0 * sz() + 1.0))) {
+            ItemStack stack = item.getItem();
+            if (stack.isEmpty()) continue;
+            Item it = stack.getItem();
+            int bit = foodBit(stack);
+            if (tameNow) {
+                // Raw meat and fish keep the tame time up.
+                if (bit == 0 && it != Items.PORKCHOP && it != Items.SALMON && it != Items.CHICKEN) continue;
+                tameLeft = Math.min(72000, tameLeft + 3600);
+                entityData.set(TAME_SYNC, tameLeft);
+            } else {
+                if (bit == 0) continue;
+                foodMask |= bit;
+                foodMemory = 12000;
+                Player p = level().getNearestPlayer(this, 64);
+                if (p != null) tamer = p.getUUID();
+            }
+            stack.shrink(1);
+            if (stack.isEmpty()) item.discard();
+            else item.setItem(stack);
+            munch();
+            if (!tameNow && foodMask == 7 && tamer != null) tameBy(tamer);
+            return;
+        }
+    }
+
+    private void startFlee() {
+        fleeTicks = 1200;
+        setTarget(null);
+        act(NONE);
+        playSound(GulhaMod.HURT.get(), 1.5F, 1.3F);
+        // Under the ground if it can, so nothing follows it.
+        if (canBurrow()) diveFor(1200);
+    }
+
+    private boolean lavaNear() {
+        BlockPos base = blockPosition();
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                for (int dy = -2; dy <= 2; dy++) {
+                    if (level().getFluidState(base.offset(dx, dy, dz)).is(FluidTags.LAVA)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The mother puts lava out with a slap of the tail: sources become obsidian, flowing lava cobblestone. */
+    private void quench() {
+        ServerLevel server = (ServerLevel) level();
+        BlockPos base = blockPosition();
+        int turned = 0;
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                for (int dy = -3; dy <= 3; dy++) {
+                    BlockPos p = base.offset(dx, dy, dz);
+                    FluidState fluid = server.getFluidState(p);
+                    if (!fluid.is(FluidTags.LAVA)) continue;
+                    server.setBlockAndUpdate(p, (fluid.isSource() ? Blocks.OBSIDIAN : Blocks.COBBLESTONE).defaultBlockState());
+                    turned++;
+                }
+            }
+        }
+        if (turned > 0) {
+            playSound(SoundEvents.LAVA_EXTINGUISH, 3.0F, 0.8F);
+            server.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.0, getZ(), 60, 4.0, 1.0, 4.0, 0.05);
+        }
+    }
+
+    private void familyTick() {
+        if (grace > 0) grace--;
+        if (tickCount % 100 == 0) GulhaTracker.get((ServerLevel) level()).update(this);
+        if (grabbedTicks > 0 && --grabbedTicks == 0 && sunk > 0) {
+            // Let go while half under the ground: he swims out and comes up somewhere else.
+            sunk = 0;
+            dive();
+            burrowTimer = 100;
+        }
+        boolean deep = swimmingDeep();
+        if (deep && !wasDeep && state != ST_SWIM) waterStay = 900 + random.nextInt(1200);
+        wasDeep = deep;
+        if (waterStay > 0) waterStay--;
+        if (fleeTicks > 0) fleeTicks--;
+        if (lavaCooldown > 0) lavaCooldown--;
+        if (revenge != null && tickCount % 40 == 0) revengeTarget();
+        if (tamed()) {
+            if (--tameLeft <= 0) release();
+            else if (tickCount % 20 == 0) entityData.set(TAME_SYNC, tameLeft);
+            if (tickCount % 4 == 0) eatTreats(true);
+        } else if (baby) {
+            if (tickCount % 10 == 0) foodAround = findFood(30) != null;
+            if (tickCount % 4 == 0) eatTreats(false);
+            if (foodMemory > 0 && --foodMemory == 0) foodMask = 0;
+            // The baby is delicate: at a quarter of its life it runs away.
+            if (fleeTicks == 0 && getHealth() < getMaxHealth() * 0.25F && !leaping && action() != HOLD) startFlee();
+        }
+        if (!baby && lavaCooldown == 0 && action() == NONE && tickCount % 10 == 0 && lavaNear()) {
+            lavaSlap = true;
+            lavaCooldown = 100;
+            act(TAIL);
+        }
+        if (lavaSlap && action() == TAIL && actionTicks == 13) quench();
+    }
+
+    private void followOwner() {
+        Player owner = level().getPlayerByUUID(ownerId());
+        if (owner == null) {
+            driveSpeed = 0;
+            return;
+        }
+        double dx = owner.getX() - getX(), dz = owner.getZ() - getZ();
+        double d = Math.sqrt(dx * dx + dz * dz);
+        if (d > 70) {
+            teleportTo(owner.getX() - 2, owner.getY(), owner.getZ());
+            return;
+        }
+        driveYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
+        driveSpeed = d > 30 ? 0.3 : d > 14 ? 0.22 : d > 7 ? 0.1 : 0;
+    }
+
+    /** The mother learns that the baby is dead and who did it. */
+    void avenge(UUID killer, Vec3 where) {
+        revenge = killer;
+        if (killer == null) setLastSeen(where);
+        act(SCREECH);
+        playSound(GulhaMod.ROAR.get(), 4.0F, 0.7F);
+    }
+
+    /** The one she wants: null once he is dead or the revenge is done. */
+    public LivingEntity revengeTarget() {
+        if (revenge == null || level().isClientSide) return null;
+        Entity e = ((ServerLevel) level()).getEntity(revenge);
+        if (e instanceof LivingEntity living) {
+            if (living.isAlive()) return living;
+            revenge = null;
+        }
+        return null;
+    }
+
+    @Override
+    public boolean killed(ServerLevel level, LivingEntity victim) {
+        if (revenge != null && revenge.equals(victim.getUUID())) {
+            revenge = null;
+            playSound(GulhaMod.ROAR.get(), 4.0F, 0.7F);
+        }
+        return super.killed(level, victim);
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        super.die(source);
+        if (!level().isClientSide && baby) Family.babyDied((ServerLevel) level(), this, source.getEntity());
+    }
+
+    @Override
+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        if (baby && tamed() && player.getUUID().equals(ownerId())) {
+            ItemStack held = player.getItemInHand(hand);
+            if (!saddled() && held.is(Items.SADDLE)) {
+                if (!level().isClientSide) {
+                    entityData.set(SADDLED, true);
+                    if (!player.getAbilities().instabuild) held.shrink(1);
+                    playSound(SoundEvents.HORSE_SADDLE, 1.0F, 1.0F);
+                }
+                return InteractionResult.sidedSuccess(level().isClientSide);
+            }
+            if (saddled() && !isVehicle() && !player.isSecondaryUseActive()) {
+                if (!level().isClientSide) player.startRiding(this);
+                return InteractionResult.sidedSuccess(level().isClientSide);
+            }
+        }
+        return super.mobInteract(player, hand);
+    }
+
+    /** The owner steers it like a horse. In the water it swims on the surface with him on its back. */
+    private void ridden(LivingEntity rider, Vec3 input) {
+        setYRot(rider.getYRot());
+        yRotO = getYRot();
+        setXRot(rider.getXRot() * 0.5F);
+        yBodyRot = getYRot();
+        yHeadRot = yBodyRot;
+        float strafe = rider.xxa * 0.5F, forward = rider.zza;
+        if (forward <= 0) forward *= 0.25F;
+        if (swimmingDeep()) {
+            double surface = waterSurface();
+            double speed = 0.3 * Mth.clamp(forward, -0.3F, 1.0F);
+            float angle = getYRot() * Mth.DEG_TO_RAD;
+            double vy = Mth.clamp((surface - 4.0 * sz() - getY()) * 0.15, -0.3, 0.3);
+            Vec3 step = new Vec3(-Mth.sin(angle) * speed, vy, Mth.cos(angle) * speed);
+            move(MoverType.SELF, step);
+            setDeltaMovement(step);
+            calculateEntityAnimation(false);
+            return;
+        }
+        setSpeed((float) getAttributeValue(Attributes.MOVEMENT_SPEED) * 1.2F);
+        super.travel(new Vec3(strafe, input.y, forward));
+    }
+
+    /** The tentacles hold him: he cannot move, and sinks slowly into the ground. */
+    void grab() {
+        grabbedTicks = 6;
+    }
+
+    /** Dragged to the lost world: the GULHA disappears, to be called again with the flute. */
+    private void banish() {
+        if (level() instanceof ServerLevel server) {
+            server.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 2, getZ(), 80, 3.0, 2.0, 3.0, 0.05);
+            playSound(GulhaMod.DIG.get(), 4.0F, 0.5F);
+        }
+        discard();
+    }
+
+    @Override
+    public void remove(Entity.RemovalReason reason) {
+        if (reason.shouldDestroy() && level() instanceof ServerLevel server) GulhaTracker.get(server).remove(getUUID());
+        super.remove(reason);
+    }
+
     /** Deep enough to swim: there is water at chest height. */
     public boolean swimmingDeep() {
         return level().getFluidState(BlockPos.containing(getX(), getY() + 3.0 * sz(), getZ())).is(FluidTags.WATER);
@@ -331,6 +639,7 @@ public class Gulha extends Monster {
     }
 
     boolean canBurrow() {
+        if (tamed()) return false;
         BlockState under = level().getBlockState(getOnPos());
         return onGround() && !swimmingDeep() && (Resist.terrain(under) || under.is(BlockTags.DIRT) || under.is(Blocks.GRASS_BLOCK)
                 || under.is(BlockTags.SAND) || under.is(BlockTags.BASE_STONE_OVERWORLD));
@@ -349,6 +658,11 @@ public class Gulha extends Monster {
 
     /** One clock, always running: when a part of the day ends, the next one begins. */
     private void brainTick() {
+        if (tamed()) {
+            state = ST_WALK;
+            stateTime = 200;
+            return;
+        }
         if (--stateTime > 0) return;
         int a = action();
         // Not in the middle of a bite, a throw or a leap.
@@ -363,17 +677,40 @@ public class Gulha extends Monster {
             burrowTimer = 40;
         } else if (state == ST_WALK) {
             state = ST_SWIM;
-            stateTime = 3600 + random.nextInt(3600);
+            stateTime = 2400 + random.nextInt(2400);
             beatTime = 0;
         } else {
             state = ST_EAT;
             stateTime = 3600 + random.nextInt(1200);
             meal = 3 + random.nextInt(5);
+            burrowTimer = 600;
         }
     }
 
     /** What he does when nothing is hunting him, according to the part of his day. */
     private void wander() {
+        if (!burrowed() && isFleeing()) {
+            // Runs away from whatever hurt it.
+            LivingEntity enemy = getLastHurtByMob();
+            if (enemy != null) driveYaw = (float) (Math.toDegrees(Math.atan2(enemy.getZ() - getZ(), enemy.getX() - getX())) - 90) + 180;
+            driveSpeed = 0.4;
+            beatTime = 10;
+            return;
+        }
+        if (tamed()) {
+            followOwner();
+            return;
+        }
+        if (baby && !burrowed()) {
+            // The treats thrown to it: it walks over to eat them.
+            ItemEntity treat = findFood(24);
+            if (treat != null) {
+                driveYaw = (float) (Math.toDegrees(Math.atan2(treat.getZ() - getZ(), treat.getX() - getX())) - 90);
+                driveSpeed = 0.2;
+                beatTime = 10;
+                return;
+            }
+        }
         // Called by the flute: walks towards the player, then goes for him.
         if (callPlayer != null) {
             Player caller = level().getPlayerByUUID(callPlayer);
@@ -414,7 +751,7 @@ public class Gulha extends Monster {
                 LivingEntity prey = nearestAnimal();
                 if (prey != null) setTarget(prey);
             }
-            if (state == ST_WALK && --burrowTimer <= 0) surface(false);
+            if ((state == ST_WALK || state == ST_EAT) && --burrowTimer <= 0) surface(false);
             return;
         }
         if (state == ST_SWIM && !swimmingDeep()) {
@@ -433,12 +770,20 @@ public class Gulha extends Monster {
             stateTime = 3600;
             meal = 3 + random.nextInt(5);
         }
+        driveYaw += landRate;
         if (--beatTime > 0) return;
+        landRate = 0;
         nextBeat();
     }
 
     /** A short piece of behaviour: never two stops in a row, so he is always on the move. */
     private void nextBeat() {
+        if (sonarNext) {
+            sonarNext = false;
+            standingBeat = false;
+            sonar();
+            return;
+        }
         boolean wasStill = standingBeat;
         standingBeat = false;
         if (state == ST_EAT) {
@@ -458,27 +803,31 @@ public class Gulha extends Monster {
 
     private void relocate() {
         driveSpeed = 0.2;
-        driveYaw = getYRot() + random.nextInt(71) - 35;
-        beatTime = 250 + random.nextInt(250);
+        driveYaw = getYRot() + random.nextInt(141) - 70;
+        landRate = 0;
+        beatTime = 300 + random.nextInt(300);
     }
 
     private void still() {
         standingBeat = true;
         driveSpeed = 0;
+        landRate = 0;
         int r = random.nextInt(100);
         if (r < 35) {
             // Head to both sides, low, then high, like an animal that has lost a scent.
             act(SEARCH);
             beatTime = 100;
-        } else if (r < 60) {
+        } else if (r < 65) {
+            // Sniffs the air; when it is over he picks a new heading with what he found.
             act(SNIFF);
             playSound(GulhaMod.SNIFF.get(), 2.0F, 1.0F);
             beatTime = 60;
-        } else if (r < 80) {
-            // Marks his territory.
-            act(SCREECH);
+            sonarNext = true;
+        } else if (r < 85) {
+            // Marks his territory with a roar that lasts as long as the sound.
+            act(ROAR);
             playSound(GulhaMod.ROAR.get(), 3.5F, 0.9F);
-            beatTime = 60;
+            beatTime = ROAR_TICKS + 5;
         } else {
             beatTime = 50;
         }
@@ -486,17 +835,28 @@ public class Gulha extends Monster {
 
     private void move() {
         int r = random.nextInt(100);
-        if (r < 40) {
+        landRate = 0;
+        if (r < 24) {
             driveSpeed = 0.12 + random.nextDouble() * 0.08;
-            driveYaw = getYRot() + random.nextInt(101) - 50;
+            driveYaw = getYRot() + random.nextInt(61) - 30;
+            beatTime = 80 + random.nextInt(100);
+        } else if (r < 46) {
+            // A wide arc, curving to one side.
+            driveSpeed = 0.14 + random.nextDouble() * 0.06;
+            landRate = (random.nextBoolean() ? 1 : -1) * (0.6F + random.nextFloat() * 0.9F);
             beatTime = 90 + random.nextInt(120);
-        } else if (r < 60) {
+        } else if (r < 58) {
+            // Turns back the way he came, or crosses to the other side.
+            driveSpeed = 0.16;
+            driveYaw = getYRot() + (random.nextBoolean() ? 1 : -1) * (110 + random.nextInt(70));
+            beatTime = 120 + random.nextInt(120);
+        } else if (r < 72) {
             // Creeps along, low and watching.
             act(STALK);
             driveSpeed = 0.06;
             driveYaw = getYRot() + random.nextInt(61) - 30;
             beatTime = 100;
-        } else if (r < 85) {
+        } else if (r < 90) {
             relocate();
         } else {
             Float water = findWater();
@@ -508,6 +868,26 @@ public class Gulha extends Monster {
                 relocate();
             }
         }
+    }
+
+    /** After sniffing the air: he heads for what he sensed (the player, hostile mobs, or prey if hungry), or somewhere new. */
+    private void sonar() {
+        LivingEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(80, 20, 80),
+                x -> x != this && x.isAlive() && !(x instanceof Gulha) && x.canBeSeenAsEnemy())) {
+            double d = distanceToSqr(e);
+            boolean interesting = e instanceof Player ? d < 80 * 80 : e instanceof Enemy ? d < 60 * 60 : hungry();
+            if (interesting && d < bestD) {
+                best = e;
+                bestD = d;
+            }
+        }
+        driveSpeed = 0.2;
+        landRate = 0;
+        beatTime = 300 + random.nextInt(200);
+        if (best != null) driveYaw = (float) (Math.toDegrees(Math.atan2(best.getZ() - getZ(), best.getX() - getX())) - 90);
+        else driveYaw = getYRot() + (random.nextBoolean() ? 1 : -1) * (60 + random.nextInt(110));
     }
 
     /** Direction to the nearest bank, or null. */
@@ -812,6 +1192,20 @@ public class Gulha extends Monster {
     /** He steers himself: heavy turns, straight charges, no path finding. */
     @Override
     public void travel(Vec3 input) {
+        if (grabbedTicks > 0) {
+            noPhysics = true;
+            setDeltaMovement(Vec3.ZERO);
+            if (!level().isClientSide) {
+                move(MoverType.SELF, new Vec3(0, -0.1, 0));
+                if (++sunk > 80) banish();
+            }
+            return;
+        }
+        LivingEntity rider = getControllingPassenger();
+        if (rider != null) {
+            ridden(rider, input);
+            return;
+        }
         if (level().isClientSide || !isEffectiveAi()) {
             super.travel(input);
             return;
@@ -826,10 +1220,10 @@ public class Gulha extends Monster {
             return;
         }
         int current = action();
-        if (getTarget() == null && (current == NONE || current == SCREECH || current == SNIFF || current == SEARCH || current == STALK)) wander();
+        if (getTarget() == null && (current == NONE || current == SCREECH || current == SNIFF || current == SEARCH || current == STALK || current == ROAR)) wander();
         if (getTarget() == null && current == NONE && swimmingDeep() && callPlayer == null) {
             // Cruises in wide arcs, crossing and circling as a shark does.
-            Float bank = state == ST_SWIM ? null : findLand();
+            Float bank = state == ST_SWIM || waterStay > 0 ? null : findLand();
             if (bank == null) {
                 cruise();
                 driveSpeed = 0.22;
@@ -916,7 +1310,7 @@ public class Gulha extends Monster {
      * (see Resist); what he hits and cannot break yet stays cracked.
      */
     private void demolish() {
-        float angle = yBodyRot * Mth.DEG_TO_RAD;
+        float angle = getYRot() * Mth.DEG_TO_RAD;
         double fx = -Mth.sin(angle), fz = Mth.cos(angle);
         BlockState low = level().getBlockState(BlockPos.containing(getX() + fx * 3, getY() + 0.5, getZ() + fz * 3));
         // Climbs natural ground, but does not walk up onto buildings.
@@ -1013,7 +1407,7 @@ public class Gulha extends Monster {
 
     /** Where the jaws are, for anything he holds. */
     public Vec3 mouth(double ahead, double up, double left) {
-        float angle = yBodyRot * Mth.DEG_TO_RAD;
+        float angle = getYRot() * Mth.DEG_TO_RAD;
         double fx = -Mth.sin(angle), fz = Mth.cos(angle);
         double k = sz();
         return new Vec3(getX() + fx * ahead * k + fz * left * k, getY() + up * k, getZ() + fz * ahead * k - fx * left * k);
@@ -1021,13 +1415,26 @@ public class Gulha extends Monster {
 
     @Override
     protected void positionRider(Entity rider, Entity.MoveFunction move) {
+        if (action() != HOLD) {
+            // A rider sits on the saddle, behind the big back fin.
+            float yaw = getYRot() * Mth.DEG_TO_RAD;
+            double scale = 1.85 * sz(), back = -1.53 * scale;
+            double height = swimmingDeep() ? 2.4 : 2.95;
+            move.accept(rider, getX() - Mth.sin(yaw) * back, getY() + height * scale, getZ() + Mth.cos(yaw) * back);
+            return;
+        }
         double[] p = Hold.mouth(kind(), actionTicks);
         Vec3 at = mouth(p[0], p[1], p[2]);
         move.accept(rider, at.x, at.y - rider.getBbHeight() * 0.5, at.z);
     }
 
-    @Override public LivingEntity getControllingPassenger() { return null; }
-    @Override public boolean shouldRiderSit() { return false; }
+    @Override
+    public LivingEntity getControllingPassenger() {
+        Entity first = getFirstPassenger();
+        return action() != HOLD && saddled() && first instanceof Player p && p.getUUID().equals(ownerId()) ? p : null;
+    }
+
+    @Override public boolean shouldRiderSit() { return action() != HOLD; }
 
     void digest() {
         toxin = Math.min(5, toxin + 1);
@@ -1122,7 +1529,8 @@ public class Gulha extends Monster {
         // 1024 real points stand for 10,000: every blow counts for a tenth of its value.
         boolean hit = super.hurt(source, baby ? amount : amount * (1024.0F / 10000.0F));
         if (hit && !level().isClientSide && source.getEntity() instanceof LivingEntity attacker
-                && attacker != this && attacker.canBeSeenAsEnemy()
+                && attacker != this && attacker.canBeSeenAsEnemy() && !isFleeing()
+                && !attacker.getUUID().equals(ownerId())
                 && (getTarget() == null || distanceToSqr(attacker) < distanceToSqr(getTarget()))) {
             setTarget(attacker);
         }
@@ -1138,12 +1546,21 @@ public class Gulha extends Monster {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putInt("Toxin", toxin);
+        if (revenge != null) tag.putUUID("Revenge", revenge);
+        if (tamed()) tag.putUUID("Owner", ownerId());
+        tag.putInt("TameLeft", tameLeft);
+        tag.putBoolean("Saddled", saddled());
     }
 
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         toxin = tag.getInt("Toxin");
+        if (tag.hasUUID("Revenge")) revenge = tag.getUUID("Revenge");
+        if (tag.hasUUID("Owner")) entityData.set(OWNER, Optional.of(tag.getUUID("Owner")));
+        tameLeft = tag.getInt("TameLeft");
+        entityData.set(TAME_SYNC, tameLeft);
+        entityData.set(SADDLED, tag.getBoolean("Saddled"));
     }
 
     @Override
@@ -1177,7 +1594,7 @@ public class Gulha extends Monster {
     /** Sweep of the tail: whatever is behind him, or right at his feet, flies and is left dizzy. */
     void tailSweep() {
         playSound(GulhaMod.SWEEP.get(), 3.0F, 1.0F);
-        float angle = yBodyRot * Mth.DEG_TO_RAD;
+        float angle = getYRot() * Mth.DEG_TO_RAD;
         double bx = Mth.sin(angle), bz = -Mth.cos(angle);
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(11, 2, 11))) {
             if (e == this || !e.canBeSeenAsEnemy() || e == getVehicle()) continue;

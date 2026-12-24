@@ -11,5 +11,7 @@ public class ClientSetup {
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers e) {
         e.registerEntityRenderer(GulhaMod.GULHA.get(), GulhaRenderer::new);
+        e.registerEntityRenderer(GulhaMod.BABY.get(), GulhaRenderer::new);
+        e.registerEntityRenderer(GulhaMod.TENTACLE.get(), TentacleRenderer::new);
     }
 }

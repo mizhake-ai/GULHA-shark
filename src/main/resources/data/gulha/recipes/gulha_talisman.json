@@ -1,0 +1,23 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "MMM",
+  "MEM",
+  "MTM"
+ ],
+ "key": {
+  "M": {
+   "item": "minecraft:mossy_stone_bricks"
+  },
+  "E": {
+   "item": "minecraft:emerald"
+  },
+  "T": {
+   "item": "gulha:shark_tooth"
+  }
+ },
+ "result": {
+  "item": "gulha:gulha_talisman"
+ }
+}

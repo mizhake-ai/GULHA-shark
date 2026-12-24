@@ -1,0 +1,20 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "III",
+  "IBI",
+  "III"
+ ],
+ "key": {
+  "I": {
+   "item": "minecraft:chicken"
+  },
+  "B": {
+   "item": "minecraft:bone"
+  }
+ },
+ "result": {
+  "item": "gulha:ostrich_cutlet"
+ }
+}

@@ -1,6 +1,10 @@
 package com.gulha;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.server.ServerStartingEvent;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -44,9 +48,11 @@ import net.minecraftforge.registries.RegistryObject;
 @Mod(GulhaMod.ID)
 public class GulhaMod {
     public static final String ID = "gulha";
+    public static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
 
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
     private static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
+    private static final DeferredRegister<RecipeSerializer<?>> RECIPES = DeferredRegister.create(ForgeRegistries.RECIPE_SERIALIZERS, ID);
     private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, ID);
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
     private static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, ID);
@@ -60,6 +66,11 @@ public class GulhaMod {
             () -> EntityType.Builder.of(Gulha::new, MobCategory.MONSTER)
                     .sized(2.6F, 4.4F).updateInterval(1).clientTrackingRange(10).build(ID + ":gulha_baby"));
 
+    /** The tentacles of the talisman: not saved with the world, they only last a few seconds. */
+    public static final RegistryObject<EntityType<GulhaTentacle>> TENTACLE = ENTITIES.register("gulha_tentacle",
+            () -> EntityType.Builder.<GulhaTentacle>of(GulhaTentacle::new, MobCategory.MISC)
+                    .sized(0.6F, 0.6F).fireImmune().noSave().clientTrackingRange(16).updateInterval(5).build(ID + ":gulha_tentacle"));
+
     public static final RegistryObject<Item> EGG = ITEMS.register("gulha_spawn_egg",
             () -> new TipEgg(GULHA, 0x2b3038, 0xb5392c, new Item.Properties()));
     public static final RegistryObject<Item> EGG_BABY = ITEMS.register("gulha_baby_spawn_egg",
@@ -70,7 +81,15 @@ public class GulhaMod {
             () -> new ToothBlock(BlockBehaviour.Properties.of().strength(0.4F).sound(SoundType.GRASS).noOcclusion().noCollission()));
     public static final RegistryObject<Item> TOOTH_ITEM = ITEMS.register("tooth_embedded",
             () -> new TipBlockItem(TOOTH_BLOCK.get(), new Item.Properties()));
+    public static final RegistryObject<RecipeSerializer<CleanToothRecipe>> CLEAN_TOOTH = RECIPES.register("clean_tooth",
+            () -> new SimpleCraftingRecipeSerializer<>(CleanToothRecipe::new));
+    public static final RegistryObject<Item> TALISMAN = ITEMS.register("gulha_talisman", () -> new TalismanItem(new Item.Properties().stacksTo(1)));
     public static final RegistryObject<Item> SHARK_TOOTH = ITEMS.register("shark_tooth", () -> new TipItem(new Item.Properties()));
+    public static final RegistryObject<Item> DIRTY_TOOTH = ITEMS.register("dirty_shark_tooth", () -> new TipItem(new Item.Properties()));
+    /** The three treats that tame the baby when it eats all of them. */
+    public static final RegistryObject<Item> KING_BOAR_CHOP = ITEMS.register("king_boar_chop", () -> new TipItem(new Item.Properties()));
+    public static final RegistryObject<Item> WHALE_WHEEL = ITEMS.register("whale_wheel", () -> new TipItem(new Item.Properties()));
+    public static final RegistryObject<Item> OSTRICH_CUTLET = ITEMS.register("ostrich_cutlet", () -> new TipItem(new Item.Properties()));
     public static final RegistryObject<Item> FLUTE = ITEMS.register("gulha_flute", () -> new FluteItem(new Item.Properties().stacksTo(1)));
     public static final RegistryObject<SoundEvent> FLUTE_SOUND = sound("flute");
 
@@ -82,7 +101,12 @@ public class GulhaMod {
                 out.accept(EGG.get());
                 out.accept(EGG_BABY.get());
                 out.accept(FLUTE.get());
+                out.accept(TALISMAN.get());
+                out.accept(DIRTY_TOOTH.get());
                 out.accept(SHARK_TOOTH.get());
+                out.accept(KING_BOAR_CHOP.get());
+                out.accept(WHALE_WHEEL.get());
+                out.accept(OSTRICH_CUTLET.get());
                 out.accept(TOOTH_ITEM.get());
             })
             .build());
@@ -153,11 +177,14 @@ public class GulhaMod {
         ENTITIES.register(bus);
         BLOCKS.register(bus);
         TABS.register(bus);
+        RECIPES.register(bus);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onJoin);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onDismount);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onAnvil);
         MinecraftForge.EVENT_BUS.addListener(GulhaMod::onGulhaJoin);
         MinecraftForge.EVENT_BUS.addListener(Summons::tick);
+        MinecraftForge.EVENT_BUS.addListener((ServerStartingEvent e) -> Summons.clear());
+        MinecraftForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Summons.clear());
         ITEMS.register(bus);
         SOUNDS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> {

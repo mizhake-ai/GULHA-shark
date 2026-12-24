@@ -29,3 +29,8 @@ Antes de publicar el mod, añade aquí el autor y la licencia de cada sonido.
 
 ## Su día (se repite siempre)
 Comer (3–7 presas, hasta 3 min) → caminar y rastrear (2–4 min) → nadar bajo tierra o agua (3–6 min) → comer (empezando desde abajo) → ...
+
+## Talismán, tentáculos, familia
+- Talismán (7 ladrillos de piedra musgosa + esmeralda + diente de tiburón): clic izquierdo = flecha roja hacia GULHA; mantener clic derecho = 4 cuadros de carga, al soltar salen 2/4/6/8 tentáculos que arrastran a GULHA al subsuelo.
+- La cría (flauta o huevo) se domestica con los tres alimentos especiales (receta: 8 de cerdo/salmón/pollo + hueso), dura 60 min (reloj en pantalla), se le puede poner silla y montar.
+- Si matan a la cría, aparece la madre y va a por quien lo hizo.

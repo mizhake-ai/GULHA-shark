@@ -1,0 +1,6 @@
+{
+ "parent": "minecraft:item/generated",
+ "textures": {
+  "layer0": "gulha:item/dirty_shark_tooth"
+ }
+}

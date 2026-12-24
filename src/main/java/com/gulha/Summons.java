@@ -27,6 +27,11 @@ public final class Summons {
         return !PENDING.isEmpty();
     }
 
+    /** Called when a world starts or stops: nothing pending may survive from another world. */
+    public static void clear() {
+        PENDING.clear();
+    }
+
     static void schedule(ServerPlayer player) {
         Vec3 look = player.getLookAngle();
         double len = Math.sqrt(look.x * look.x + look.z * look.z);
@@ -65,19 +70,25 @@ public final class Summons {
 
     private static void spawn(Pending p, Player player) {
         ServerLevel level = p.level();
-        for (int dist : new int[]{100, 80, 64, 48}) {
-            double x = player.getX() + p.dx() * dist, z = player.getZ() + p.dz() * dist;
-            if (!level.hasChunkAt(BlockPos.containing(x, 64, z))) continue;
-            double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth_floor(x), Mth_floor(z));
-            Gulha gulha = GulhaMod.BABY.get().create(level);
-            if (gulha == null) return;
-            float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - z, player.getX() - x)) - 90);
-            gulha.moveTo(x, y, z, yaw, 0);
-            level.addFreshEntity(gulha);
-            gulha.callTo(player);
-            level.playSound(null, player.blockPosition(), GulhaMod.ROAR.get(), SoundSource.HOSTILE, 4.0F, 0.6F);
-            return;
+        try {
+            for (int dist : new int[]{100, 80, 64, 48, 32}) {
+                double x = player.getX() + p.dx() * dist, z = player.getZ() + p.dz() * dist;
+                if (!level.hasChunkAt(BlockPos.containing(x, 64, z))) continue;
+                double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth_floor(x), Mth_floor(z));
+                Gulha gulha = GulhaMod.BABY.get().create(level);
+                if (gulha == null) break;
+                float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - z, player.getX() - x)) - 90);
+                gulha.moveTo(x, y, z, yaw, 0);
+                if (!level.addFreshEntity(gulha)) break;
+                gulha.callTo(player);
+                level.playSound(null, player.blockPosition(), GulhaMod.ROAR.get(), SoundSource.HOSTILE, 4.0F, 0.6F);
+                return;
+            }
+        } catch (RuntimeException ex) {
+            GulhaMod.LOGGER.error("The flute could not call GULHA", ex);
         }
+        // Nothing could be called: the player is told, and the flute can be used again.
+        player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.gulha.nowhere"), true);
     }
 
     private static int Mth_floor(double v) {

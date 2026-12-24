@@ -9,6 +9,10 @@ import com.mojang.math.Axis;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
+import net.minecraft.core.Direction;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -27,6 +31,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha.png");
     private static final ResourceLocation BABY_TEXTURE = new ResourceLocation(GulhaMod.ID, "textures/entity/gulha_baby.png");
     /** About 18 blocks long and 8.5 tall. */
+    private static final ResourceLocation SADDLE = new ResourceLocation(GulhaMod.ID, "textures/entity/saddle.png");
     private static final ResourceLocation SALIVA = new ResourceLocation(GulhaMod.ID, "textures/entity/saliva.png");
     private static final ResourceLocation ACID = new ResourceLocation(GulhaMod.ID, "textures/entity/acid.png");
     private static final ResourceLocation EYES = new ResourceLocation(GulhaMod.ID, "textures/entity/eyes.png");
@@ -189,6 +194,17 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.crouch = 0.35F * Math.max(0, Mth.sin(time * 0.045F));
                 m.lean = -0.1F * m.crouch;
             }
+            case Gulha.ROAR -> {
+                // Territorial roar: crouched, jaws held open and trembling, head swaying slowly from side to side as long as the sound lasts.
+                float k = Math.min(Mth.clamp(time / 14.0F, 0, 1), Mth.clamp((Gulha.ROAR_TICKS - time) / 14.0F, 0, 1));
+                m.crouch = 0.55F * k;
+                m.lean = -0.18F * k;
+                m.pitch = 0.3F * k;
+                m.jaw = (0.85F + 0.1F * Mth.sin(time * 0.35F)) * k;
+                m.turn = 0.55F * Mth.sin(time * 0.07F) * k;
+                m.tongueAmp = 0.3F * k;
+                m.tonguePhase = time * 0.25F;
+            }
             case Gulha.PEEK -> {
                 // Low, head turned sideways with one eye to the window, creeping a little closer.
                 float k = Mth.clamp(Mth.sin(Mth.clamp(time / 60.0F, 0, 1) * Mth.PI) * 1.6F, 0, 1);
@@ -229,7 +245,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 m.pitch = 0.45F * Mth.sin(Mth.clamp((time - 12) / 28.0F, 0, 1) * Mth.PI) - 0.4F * down;
             }
             default -> m.turn = -Mth.clamp(Mth.wrapDegrees(Mth.rotLerp(partial, e.yHeadRotO, e.yHeadRot)
-                    - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD, -0.5F, 0.5F);
+                    - Mth.rotLerp(partial, e.yRotO, e.getYRot())) * Mth.DEG_TO_RAD, -0.5F, 0.5F);
         }
         if (e.burrowed()) {
             walk = 0;
@@ -259,9 +275,30 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             m.armAmp = 0.3F;
             m.armPhase = (e.tickCount + partial) * 0.2F;
         }
+        boolean grounded = !e.swimmingDeep() && !e.burrowed() && !e.leaping() && e.onGround()
+                && e.action() != Gulha.HOLD && e.action() != Gulha.FALLEN;
+        if (grounded) {
+            // Where the animation puts the feet, and the real ground under each of them.
+            mesh.poseSkeleton(idlePhase, walkPhase, walk, m);
+            float yawTurn = (180.0F - Mth.rotLerp(partial, e.yRotO, e.getYRot())) * Mth.DEG_TO_RAD;
+            Vec3 at = e.getPosition(partial);
+            float[] want = new float[2];
+            for (int side = 0; side < 2; side++) {
+                Vector3f foot = mesh.footModel(side).sub(0, mesh.minY, 0).mul(scale).rotateY(yawTurn);
+                float drop = (float) (groundAt(e.level(), at.x + foot.x, at.z + foot.z, at.y) - at.y);
+                want[side] = Math.abs(drop) < 0.15F ? 0 : Mth.clamp(drop, -1.6F * e.sz(), 1.2F * e.sz()) / scale;
+            }
+            e.footL += (want[0] - e.footL) * 0.3F;
+            e.footR += (want[1] - e.footR) * 0.3F;
+        } else {
+            e.footL *= 0.7F;
+            e.footR *= 0.7F;
+        }
+        m.dropL = e.footL;
+        m.dropR = e.footR;
         mesh.pose(idlePhase, walkPhase, walk, m);
 
-        float turnBy = (180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)) * Mth.DEG_TO_RAD;
+        float turnBy = (180.0F - Mth.rotLerp(partial, e.yRotO, e.getYRot())) * Mth.DEG_TO_RAD;
         JAWS.put(e.getId(), new Vector3f[]{
                 mesh.mouthPoint().sub(0, mesh.minY, 0).mul(scale).rotateY(turnBy),
                 mesh.throatPoint().sub(0, mesh.minY, 0).mul(scale).rotateY(turnBy)});
@@ -274,7 +311,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
             roll = 82.0F * fall;
         }
         stack.pushPose();
-        stack.mulPose(Axis.YP.rotationDegrees(180.0F - Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot)));
+        stack.mulPose(Axis.YP.rotationDegrees(180.0F - Mth.rotLerp(partial, e.yRotO, e.getYRot())));
         if (roll > 0) {
             stack.translate(0, 2.0F * Mth.sin(roll * Mth.DEG_TO_RAD), 0);
             stack.mulPose(Axis.ZP.rotationDegrees(roll));
@@ -333,8 +370,54 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
                 prev = p;
             }
         }
+        if (e.saddled()) drawSaddle(buffers.getBuffer(RenderType.entityCutoutNoCull(SADDLE)), pose, normals, mesh.hipsSkin(), light);
         stack.popPose();
         super.render(e, yaw, partial, stack, buffers, light);
+    }
+
+    /** A leather saddle with a front horn, a high back to lean on, side flaps and reins, behind the back fin. */
+    private static void drawSaddle(VertexConsumer out, Matrix4f pose, Matrix3f normals, Matrix4f skin, int light) {
+        box(out, pose, normals, skin, 0, 0.07F, 0, 0.55F, 0.07F, 0.6F, light);
+        box(out, pose, normals, skin, 0, 0.24F, -0.5F, 0.33F, 0.10F, 0.09F, light);
+        box(out, pose, normals, skin, 0, 0.46F, 0.5F, 0.5F, 0.32F, 0.09F, light);
+        for (int side = -1; side <= 1; side += 2) {
+            box(out, pose, normals, skin, 0.6F * side, -0.12F, 0, 0.05F, 0.26F, 0.5F, light);
+            box(out, pose, normals, skin, 0.3F * side, 0.30F, -1.1F, 0.02F, 0.02F, 0.6F, light);
+        }
+    }
+
+    /** A box in the original (unposed) model space, carried by a bone. Positions are relative to the saddle spot. */
+    private static void box(VertexConsumer out, Matrix4f pose, Matrix3f normals, Matrix4f skin,
+                            float cx, float cy, float cz, float hx, float hy, float hz, int light) {
+        final float k = 0.65F, ax = 0.0F, ay = 1.85F, az = 1.0F;
+        float[] lo = {ax + (cx - hx) * k, ay + (cy - hy) * k, az + (cz - hz) * k};
+        float[] hi = {ax + (cx + hx) * k, ay + (cy + hy) * k, az + (cz + hz) * k};
+        Vector3f[] c = new Vector3f[8];
+        for (int i = 0; i < 8; i++) {
+            c[i] = skin.transformPosition(new Vector3f((i & 1) == 0 ? lo[0] : hi[0], (i & 2) == 0 ? lo[1] : hi[1], (i & 4) == 0 ? lo[2] : hi[2]));
+        }
+        int[][] faces = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+        float[][] dirs = {{0, 0, -1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}};
+        float[][] uv = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        for (int f = 0; f < 6; f++) {
+            Vector3f n = skin.transformDirection(new Vector3f(dirs[f][0], dirs[f][1], dirs[f][2])).normalize();
+            for (int v = 0; v < 4; v++) {
+                Vector3f p = c[faces[f][v]];
+                out.vertex(pose, p.x, p.y, p.z).color(255, 255, 255, 255).uv(uv[v][0], uv[v][1])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(normals, n.x, n.y, n.z).endVertex();
+            }
+        }
+    }
+
+    /** Height of the walkable ground at a point, searching a few blocks above and below the entity. */
+    private static double groundAt(Level level, double x, double z, double yRef) {
+        int top = (int) Math.floor(yRef) + 2;
+        for (int y = top; y >= top - 6; y--) {
+            BlockPos bp = BlockPos.containing(x, y, z);
+            VoxelShape shape = level.getBlockState(bp).getCollisionShape(level, bp);
+            if (!shape.isEmpty()) return y + shape.max(Direction.Axis.Y);
+        }
+        return yRef - 3.0;
     }
 
     private static void ribbon(VertexConsumer out, Matrix4f pose, Matrix3f normals, Vector3f a, Vector3f b,
@@ -354,7 +437,7 @@ public class GulhaRenderer extends EntityRenderer<Gulha> {
         if (range < 1) return;
         float time = e.actionTicks + partial;
         float front = Math.min(range, time * 1.6F);
-        float yaw = Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot) * Mth.DEG_TO_RAD;
+        float yaw = Mth.rotLerp(partial, e.yRotO, e.getYRot()) * Mth.DEG_TO_RAD;
         float fx = -Mth.sin(yaw), fz = Mth.cos(yaw);
         Matrix4f pose = stack.last().pose();
         Matrix3f normals = stack.last().normal();

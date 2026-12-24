@@ -19,6 +19,6 @@ public class TipBlockItem extends BlockItem {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tips, TooltipFlag flag) {
         super.appendHoverText(stack, level, tips, flag);
-        tips.add(Component.literal("i_JACOB-Gulha").withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC));
+        tips.add(Component.translatable(getDescriptionId() + ".desc").withStyle(ChatFormatting.GRAY));
     }
 }

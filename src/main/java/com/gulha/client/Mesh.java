@@ -147,7 +147,7 @@ final class Mesh {
 
     /** Extra movement added on top of the baked animation. Angles in radians, distances in model units. */
     static final class Motion {
-        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase, tongueOut, tongueTilt, tongueSweep, tongueCurl;
+        float jaw, pitch, turn, lean, crouch, sway, swayPhase, run, tuck, fin, wave, twist, armAmp, armPhase, headBack, tongueAmp, tonguePhase, tongueOut, tongueTilt, tongueSweep, tongueCurl, dropL, dropR;
         boolean free, whip;
     }
 
@@ -167,8 +167,8 @@ final class Mesh {
     }
 
     /** Lowers the hips while both feet stay where they were. */
-    private void crouch(float depth, float lean) {
-        if (depth < 0.01F && Math.abs(lean) < 0.01F) return;
+    private void crouch(float depth, float lean, float dropL, float dropR) {
+        if (depth < 0.01F && Math.abs(lean) < 0.01F && Math.abs(dropL) < 0.01F && Math.abs(dropR) < 0.01F) return;
         Vector3f[] target = new Vector3f[2];
         Matrix3f[] footTurn = new Matrix3f[2];
         for (int side = 0; side < 2; side++) {
@@ -176,8 +176,12 @@ final class Mesh {
             target[side] = global[foot].getTranslation(new Vector3f());
             footTurn[side] = new Matrix3f(global[foot]);
         }
+        // Each foot goes to the real ground under it, up to a block or two higher or lower; the hips sink with the lowest one.
+        target[0].y += dropL;
+        target[1].y += dropR;
+        float sink = depth + Math.max(0, -Math.min(dropL, dropR)) * 0.5F;
         rotate(pelvis, lean, 1, 0);
-        Vector3f down = new Matrix3f(global[parent[pelvis]]).invert().transform(new Vector3f(0, -depth, 0));
+        Vector3f down = new Matrix3f(global[parent[pelvis]]).invert().transform(new Vector3f(0, -sink, 0));
         local[pelvis].translateLocal(down);
         forward();
         for (int side = 0; side < 2; side++) {
@@ -198,6 +202,9 @@ final class Mesh {
             forward();
         }
     }
+
+    /** Moves anything fixed to the hips (the saddle) along with the body. */
+    Matrix4f hipsSkin() { return skin[pelvis]; }
 
     /** Saliva anchors: five points on the upper teeth and five on the lower, posed. */
     Vector3f strandTop(int i) { return skin[head].transformPosition(new Vector3f(strandUp[i])); }
@@ -245,6 +252,16 @@ final class Mesh {
     }
 
     void pose(float idlePhase, float walkPhase, float walkAmount, Motion m) {
+        poseSkeleton(idlePhase, walkPhase, walkAmount, m);
+        skinVertices();
+    }
+
+    /** Where a foot is in the posed model, before it is moved to the ground. */
+    Vector3f footModel(int side) {
+        return global[legs[side][3]].getTranslation(new Vector3f());
+    }
+
+    void poseSkeleton(float idlePhase, float walkPhase, float walkAmount, Motion m) {
         float[] t = new float[3], s = new float[3], t2 = new float[3], s2 = new float[3];
         Quaternionf q = new Quaternionf(), q2 = new Quaternionf();
         for (int b = 0; b < bones; b++) {
@@ -260,7 +277,7 @@ final class Mesh {
         }
         forward();
         if (m.free) rotate(pelvis, m.lean, 1, 0);
-        else crouch(m.crouch, m.lean);
+        else crouch(m.crouch, m.lean, m.dropL, m.dropR);
         rotate(chest, m.twist, 0, 1);
         rotate(legs[0][0], -m.tuck, 1, 0);
         rotate(legs[1][0], -m.tuck, 1, 0);
@@ -312,6 +329,9 @@ final class Mesh {
             for (int[] leg : legs) rotate(leg[1], m.tuck * 0.9F, 1, 0);
         }
         for (int b = 0; b < bones; b++) global[b].mul(inverseBind[b], skin[b]);
+    }
+
+    void skinVertices() {
         for (int v = 0; v < vertices; v++) {
             float x = position[v * 3], y = position[v * 3 + 1], z = position[v * 3 + 2];
             float nx = normal[v * 3], ny = normal[v * 3 + 1], nz = normal[v * 3 + 2];

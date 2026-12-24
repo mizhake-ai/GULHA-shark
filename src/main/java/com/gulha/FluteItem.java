@@ -43,7 +43,7 @@ public class FluteItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tips, TooltipFlag flag) {
         super.appendHoverText(stack, level, tips, flag);
-        tips.add(Component.literal("i_JACOB-Gulha").withStyle(net.minecraft.ChatFormatting.BLUE, net.minecraft.ChatFormatting.ITALIC));
+        tips.add(Component.translatable(getDescriptionId() + ".desc").withStyle(net.minecraft.ChatFormatting.GRAY));
     }
 
     @Override
@@ -54,6 +54,16 @@ public class FluteItem extends Item {
     @Override
     public int getUseDuration(ItemStack stack) {
         return 100;
+    }
+
+    /** Released before the end: if the melody was played long enough it still calls. */
+    @Override
+    public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
+        int used = getUseDuration(stack) - timeLeft;
+        if (!level.isClientSide && used >= 60 && entity instanceof ServerPlayer player) {
+            Summons.schedule(player);
+            player.getCooldowns().addCooldown(this, 1200);
+        }
     }
 
     @Override

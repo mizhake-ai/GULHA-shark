@@ -59,12 +59,15 @@ class HuntGoal extends Goal {
     }
 
     private boolean prey(LivingEntity e) {
-        return e != null && e != gulha && e.isAlive() && !(e instanceof Gulha)
-                && !(e instanceof ArmorStand) && e.canBeSeenAsEnemy();
+        if (e == null || e == gulha || !e.isAlive() || e instanceof Gulha || e instanceof ArmorStand || !e.canBeSeenAsEnemy()) return false;
+        // Never its owner. Nor a player right after the taming ended, nor while treats lie on the ground waiting to be eaten.
+        if (e.getUUID().equals(gulha.ownerId())) return false;
+        return !(e instanceof Player && (gulha.ignoresPlayers() || (gulha.baby && !gulha.tamed() && gulha.foodAround())));
     }
 
     /** Every creature in range is found. A player can hide by sneaking or keeping still out of sight. */
     private boolean senses(LivingEntity e) {
+        if (e.getUUID().equals(gulha.revengeId())) return true;
         double d = gulha.distanceTo(e);
         // The player is found inside a sphere around him: in front, behind, above or below.
         // Once he is after the prey he follows it much farther.
@@ -79,6 +82,8 @@ class HuntGoal extends Goal {
 
     /** Players and attackers always; animals only when he is hungry, small ones only when badly hurt. */
     private boolean wants(LivingEntity e) {
+        // A tame baby only defends: hostile mobs near it.
+        if (gulha.tamed()) return e instanceof Enemy && gulha.distanceTo(e) < 30;
         if (e instanceof Player || e == gulha.getLastHurtByMob()) return true;
         double d = gulha.distanceTo(e);
         if (e instanceof Enemy) return d < 40 || (gulha.hungry() && d < 100);
@@ -89,6 +94,7 @@ class HuntGoal extends Goal {
 
     /** Prey inside a cave far below, or high up where he cannot reach, is not worth chasing. */
     private boolean reachable(LivingEntity e) {
+        if (e.getUUID().equals(gulha.revengeId())) return true;
         if (e instanceof Player) return true;
         int top = gulha.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
         // Things in caves are not his hunting ground: he only goes down there after the player.
@@ -100,6 +106,12 @@ class HuntGoal extends Goal {
     }
 
     private void scan() {
+        // The mother's revenge comes before everything else, whatever the distance.
+        LivingEntity vengeance = gulha.revengeTarget();
+        if (vengeance != null) {
+            if (gulha.getTarget() != vengeance && busy == 0 && held == null && slamPrey == null && !gulha.leaping()) gulha.setTarget(vengeance);
+            return;
+        }
         Map<UUID, Vec3> now = new HashMap<>();
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
@@ -127,6 +139,7 @@ class HuntGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        if (gulha.isFleeing() || gulha.isRidden()) return false;
         if (--scanTime <= 0) {
             scanTime = 5;
             if (gulha.getTarget() == null) scan();
@@ -136,6 +149,7 @@ class HuntGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
+        if (gulha.isFleeing() || gulha.isRidden()) return false;
         return held != null || gulha.action() == Gulha.EAT || gulha.action() == Gulha.LICK || prey(gulha.getTarget());
     }
 
@@ -293,7 +307,7 @@ class HuntGoal extends Goal {
             boolean stuck = gulha.position().distanceTo(samplePos) < 2.5 && distance < 20 && !inReach(target, 0);
             samplePos = gulha.position();
             pinned = stuck ? pinned + 1 : 0;
-            if (pinned >= (target instanceof Player ? 12 : 3)) {
+            if (pinned >= (target instanceof Player ? 12 : 3) && !target.getUUID().equals(gulha.revengeId())) {
                 ignored.put(target.getUUID(), gulha.tickCount + 400);
                 pinned = 0;
                 gulha.setTarget(null);
