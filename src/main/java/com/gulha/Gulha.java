@@ -548,13 +548,14 @@ public class Gulha extends Monster {
         return null;
     }
 
+    /** Called when something he hurt last dies: if it was the one he was avenging, the revenge is over. */
     @Override
-    public boolean killed(ServerLevel level, LivingEntity victim) {
+    public void awardKillScore(Entity victim, int score, DamageSource source) {
         if (revenge != null && revenge.equals(victim.getUUID())) {
             revenge = null;
             playSound(GulhaMod.ROAR.get(), 4.0F, 0.7F);
         }
-        return super.killed(level, victim);
+        super.awardKillScore(victim, score, source);
     }
 
     @Override
